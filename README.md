@@ -76,6 +76,23 @@ trajectory. It is protocol-calibrated synthetic data, not reconstructed trial pa
 Locally built engine images are explicitly `unverified_dev`; they execute real code but cannot mint
 official benchmark labels until a release builder verifies and allowlists an image attestation.
 
+## Task inventory
+
+Here, a **task** means one distinct model-visible prompt/action/evaluator episode. Simulation
+replications, execution shards, parser fixtures, deterministic baselines, and larger versions of the
+same private bank are not counted as additional tasks.
+
+| Track | Implemented tasks | Breakdown | Current scoring status |
+| --- | ---: | --- | --- |
+| `simtrial` | **207** | 2 standalone transparent clinical-design episodes (COVE and HVTN 702), 5 ModelBench conformance episodes, and 200 ModelBench development episodes | All are runnable; conformance is plumbing-only, and every score remains non-official |
+| C-ImmSim | **1** | 1 open-set antigen/epitope nomination and immune-response forecasting task | Interface-only and unscored because verified simulator labels are unavailable |
+| **Total** | **208** | 202 substantive development episodes plus 5 conformance episodes and 1 unscored interface task | **0 official-score-eligible tasks** |
+
+The 7,000-replication COVE bank and 6,500-replication HVTN 702 bank are higher-precision versions
+of the same two standalone tasks, not 13,500 separate tasks. Likewise, the planned 1,000-episode
+sealed leaderboard and 250-episode reserve are release targets and are not included because they
+have not been constructed.
+
 ## Design principles
 
 - Commit the exact engine, adapter, runtime, configuration, cohort rule, and seed-root commitment.
