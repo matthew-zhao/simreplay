@@ -43,6 +43,41 @@ For ModelBench anchor intake, use `verify_and_build_source_witness_binding` with
 request, signed receipts, policy, and public keys. It re-runs this quorum verification and only then
 derives a binding after matching the frozen candidate's exact URL and byte hash in the checkpoint.
 
+## Deployed witness service
+
+The deployment-ready broker is `python -m simreplay.snapshot_witness_service serve`; see
+`deploy/snapshot-witness/` for its non-root, read-only Dockerfile and Compose example. Non-secret
+configuration comes from `SIMREPLAY_WITNESS_*` environment variables. The bearer token and Ed25519
+private key are read only from mounted files, and the service never returns or logs the token,
+private-key bytes, or private-key path.
+
+`GET /healthz` is an unauthenticated minimal health check. `GET /v1/identity` is authenticated and
+returns only public commitments. `POST /v1/witness` is authenticated and accepts a raw
+`SnapshotWitnessRequest`—not an envelope and not caller-authored observations or digests. The
+service derives the exact source-host set from the request, requires that set to be a subset of the
+operator's `SIMREPLAY_WITNESS_PERMITTED_HOSTS` ceiling, and passes that exact set into the existing
+independent refetch function. Witness/operator identity, key, byte limits, and the immutable fetcher
+artifact SHA-256 all come from operator configuration.
+
+Every POST requires one bounded `Content-Length` JSON body; transfer encoding is rejected. Active
+request threads have a configured hard bound. Before network access, a persistent SQLite volume
+atomically reserves the request hash, request ID, and nonce. Completed, failed, duplicate, and
+post-restart submissions cannot be signed again. The reservation is deliberately fail-closed: if a
+client loses a response, the controller must create a fresh short-lived request and nonce.
+
+Source count, per-source bytes, aggregate committed bytes, per-I/O timeout, and absolute total
+fetch duration are also bounded. A production gateway must add absolute request-header/body
+deadlines and rate limits. DNS resolution and the application server still depend on host-level
+resource controls, so run each broker in a resource-limited workload rather than directly on an
+unbounded public socket.
+
+The included service speaks HTTP because TLS key management belongs to the independent operator.
+The Compose example binds it to loopback; use an authenticated TLS gateway or private tunnel for
+remote access, plus a cloud firewall/network policy that independently restricts egress to the
+operator's permitted source hosts. A Cilium FQDN-egress example is included for Kubernetes; it is
+effective only when an operator applies it to the correctly labeled workload and records that fact
+in a signed deployment attestation.
+
 ## Standalone workflow
 
 The controller and witness hosts use `scripts/snapshot_witness.py`. Output paths are created
@@ -50,6 +85,16 @@ exclusively; existing files are never overwritten.
 
 First, retain the captured bytes and create a checkpoint JSON through the capture-to-release bridge.
 The checkpoint's `planning_cutoff_at` must be in the future for a prospective Tier A timing claim.
+The capture manifest records each retained file, URL/redirect chain, capture timestamp, status, and
+normalized headers; the bridge re-hashes the actual files without following symlinks:
+
+```bash
+.venv/bin/python scripts/snapshot_witness.py build-checkpoint \
+  --capture-manifest capture-manifest.json \
+  --snapshot-root /sealed/capture/release-2026-001 \
+  --output checkpoint.json
+```
+
 Then issue a short-lived request:
 
 ```bash
@@ -71,8 +116,8 @@ $SIMREPLAY_OPENSSL pkey -in witness-private.pem -pubout -out witness-public.pem
 .venv/bin/python scripts/snapshot_witness.py key-id --public-key witness-public.pem
 ```
 
-On each external witness host, run an independently deployed, digest-pinned broker. The allowlist
-must exactly equal all hostnames in the checkpoint's committed redirect chains:
+For a one-shot/manual conformance run on each external witness host, use the CLI below. Its
+allowlist must exactly equal all hostnames in the checkpoint's committed redirect chains:
 
 ```bash
 .venv/bin/python scripts/snapshot_witness.py witness \
@@ -106,9 +151,12 @@ digest. Verify the returned quorum with the precommitted policy and public keys:
 Running two broker processes on the release controller is a conformance test, not external
 independence. Release witnesses need separate administrators, signing keys, hosts/accounts, and
 failure domains. Their private keys must never be mounted into the participant worker or release
-controller. The broker should itself run in an attested immutable image with OS-enforced outbound
-access limited to the committed source hosts; the signed fetcher digest is a claim that deployment
-attestation must substantiate, not something this Python process can prove about itself.
+controller. The deployment template makes an independently operated broker practical, but this
+repository does not deploy or administer any witness. Each operator must run a digest-pinned image
+with OS-enforced outbound access limited to its permitted source hosts. The signed fetcher digest is
+a claim that an operator's deployment attestation must substantiate, not something this Python
+process can prove about itself. A release still requires a verified quorum from at least two truly
+independent operators.
 
 The witness timestamp is an assertion by each signed operator. A two-operator quorum makes unilateral
 backdating harder but is not an RFC 3161 timestamp or public transparency-log inclusion proof. A

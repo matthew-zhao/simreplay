@@ -185,7 +185,7 @@ def test_suite_entries_and_embedded_aggregation_are_hash_bound() -> None:
 
 
 def test_local_suites_cannot_claim_or_mimic_a_sealed_release() -> None:
-    with pytest.raises(ValidationError, match='cannot claim official'):
+    with pytest.raises(ValidationError, match='Input should be False'):
         _manifest(
             ModelBenchTier.DEVELOPMENT,
             _entries(200),
@@ -200,30 +200,21 @@ def test_local_suites_cannot_claim_or_mimic_a_sealed_release() -> None:
         )
 
 
-def test_official_claim_requires_attested_leaderboard_release() -> None:
-    with pytest.raises(ValidationError, match='requires a release attestation'):
+def test_raw_suite_manifests_cannot_claim_official_eligibility() -> None:
+    with pytest.raises(ValidationError, match='Input should be False'):
         _manifest(
             ModelBenchTier.SEALED_LEADERBOARD,
             _entries(1_000),
-            release=_release(),
-            official=True,
-        )
-
-    official = _manifest(
-        ModelBenchTier.SEALED_LEADERBOARD,
-        _entries(1_000),
-        release=_release(attested=True),
-        official=True,
-    )
-    assert official.official_score_eligible is True
-
-    with pytest.raises(ValidationError, match='reserve suites cannot'):
-        _manifest(
-            ModelBenchTier.SEALED_RESERVE,
-            _entries(250),
             release=_release(attested=True),
             official=True,
         )
+
+    attestation_bound = _manifest(
+        ModelBenchTier.SEALED_LEADERBOARD,
+        _entries(1_000),
+        release=_release(attested=True),
+    )
+    assert attestation_bound.official_score_eligible is False
 
 
 def _system(**updates: object) -> ModelBenchSystemSpec:
@@ -373,7 +364,7 @@ def test_failed_receipts_cannot_publish_scores_or_positive_rewards() -> None:
 
 
 def test_local_receipt_cannot_claim_official_score_or_attestation() -> None:
-    with pytest.raises(ValidationError, match='cannot claim official'):
+    with pytest.raises(ValidationError, match='Input should be False'):
         _successful_receipt(official_score_eligible=True)
 
     with pytest.raises(ValidationError, match='cannot carry an evaluator attestation'):
@@ -381,12 +372,12 @@ def test_local_receipt_cannot_claim_official_score_or_attestation() -> None:
             evaluator_attestation_sha256=_hash(80_001),
         )
 
-    sealed = _successful_receipt(
-        suite_tier=ModelBenchTier.SEALED_LEADERBOARD,
-        evaluator_attestation_sha256=_hash(80_001),
-        official_score_eligible=True,
-    )
-    assert sealed.official_score_eligible is True
+    with pytest.raises(ValidationError, match='Input should be False'):
+        _successful_receipt(
+            suite_tier=ModelBenchTier.SEALED_LEADERBOARD,
+            evaluator_attestation_sha256=_hash(80_001),
+            official_score_eligible=True,
+        )
 
 
 def test_receipt_timestamps_must_be_ordered_and_timezone_aware() -> None:
@@ -459,27 +450,25 @@ def test_receipt_cross_validation_enforces_resolved_model_identity_policy() -> N
     )
     declared.validate_against(suite, alias_system)
 
-    official_suite = _manifest(
+    attestation_bound_suite = _manifest(
         ModelBenchTier.SEALED_LEADERBOARD,
         _entries(1_000),
         release=_release(attested=True),
-        official=True,
     )
-    official_entry = official_suite.episodes[0]
-    unresolved_official = _successful_receipt(
-        suite_id=official_suite.suite_id,
-        suite_tier=official_suite.tier,
-        suite_manifest_sha256=sha256_json(official_suite),
-        episode_id=official_entry.episode_id,
-        episode_manifest_sha256=official_entry.clinical_manifest_sha256,
-        public_package_sha256=official_entry.public_package_sha256,
+    attestation_bound_entry = attestation_bound_suite.episodes[0]
+    unresolved_attestation_bound = _successful_receipt(
+        suite_id=attestation_bound_suite.suite_id,
+        suite_tier=attestation_bound_suite.tier,
+        suite_manifest_sha256=sha256_json(attestation_bound_suite),
+        episode_id=attestation_bound_entry.episode_id,
+        episode_manifest_sha256=attestation_bound_entry.clinical_manifest_sha256,
+        public_package_sha256=attestation_bound_entry.public_package_sha256,
         system_id=system.system_id,
         system_spec_sha256=sha256_json(system),
         requested_model=system.requested_model,
         resolved_model=None,
     )
-    with pytest.raises(ValueError, match='official successful.*resolved model identity'):
-        unresolved_official.validate_against(official_suite, system)
+    unresolved_attestation_bound.validate_against(attestation_bound_suite, system)
 
 
 def test_allowlisted_evaluation_persists_matching_isolation_receipt() -> None:

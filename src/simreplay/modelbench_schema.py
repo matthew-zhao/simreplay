@@ -130,7 +130,9 @@ class ModelBenchSuiteManifest(StrictModel):
     aggregation: ModelBenchAggregationContract
     aggregation_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     release_commitment: ModelBenchReleaseCommitment | None = None
-    official_score_eligible: bool = False
+    # Raw manifests are commitments, not proof. Only the external signed-release
+    # verifier may derive eligibility; serialized suite JSON can never assert it.
+    official_score_eligible: Literal[False] = False
 
     @model_validator(mode='after')
     def validate_suite(self) -> Self:
@@ -214,15 +216,9 @@ class ModelBenchSuiteManifest(StrictModel):
         if self.tier in local_tiers:
             if self.release_commitment is not None:
                 raise ValueError('local ModelBench suites cannot carry a sealed release commitment')
-            if self.official_score_eligible:
-                raise ValueError('local ModelBench suites cannot claim official-score eligibility')
             return
         if self.release_commitment is None:
             raise ValueError('sealed ModelBench suites require an opaque release commitment')
-        if self.tier == ModelBenchTier.SEALED_RESERVE and self.official_score_eligible:
-            raise ValueError('sealed reserve suites cannot directly claim official-score eligibility')
-        if self.official_score_eligible and self.release_commitment.release_attestation_sha256 is None:
-            raise ValueError('official-score eligibility requires a release attestation')
 
 
 class ModelBenchFixedRunnerContract(StrictModel):
@@ -355,7 +351,9 @@ class ModelBenchRunReceipt(StrictModel):
     failure_reason: str | None = Field(default=None, min_length=1)
     evaluator_attestation_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     isolation_receipt_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
-    official_score_eligible: bool = False
+    # A raw run receipt cannot authenticate itself. A future official evaluator
+    # must emit and verify a separate signed score artifact.
+    official_score_eligible: Literal[False] = False
 
     @model_validator(mode='after')
     def validate_receipt(self) -> Self:
@@ -410,20 +408,6 @@ class ModelBenchRunReceipt(StrictModel):
         if self.suite_tier in local_tiers:
             if self.evaluator_attestation_sha256 is not None:
                 raise ValueError('local ModelBench runs cannot carry an evaluator attestation')
-            if self.official_score_eligible:
-                raise ValueError('local ModelBench runs cannot claim official-score eligibility')
-            return
-        if self.official_score_eligible:
-            if self.suite_tier != ModelBenchTier.SEALED_LEADERBOARD:
-                raise ValueError('only sealed leaderboard runs can claim official-score eligibility')
-            if (
-                self.status != ModelBenchRunStatus.SUCCESS
-                or self.evaluator_attestation_sha256 is None
-                or self.resolved_model is None
-            ):
-                raise ValueError(
-                    'official ModelBench runs require success, resolved model identity, and an evaluator attestation'
-                )
 
     def validate_against(
         self,
@@ -449,8 +433,6 @@ class ModelBenchRunReceipt(StrictModel):
                 and self.resolved_model not in system.allowed_resolved_models
             ):
                 raise ValueError('ModelBench receipt resolved model was not predeclared by its system spec')
-            if suite.official_score_eligible and self.resolved_model is None:
-                raise ValueError('official successful ModelBench runs require resolved model identity')
         matching_entries = [entry for entry in suite.episodes if entry.episode_id == self.episode_id]
         if len(matching_entries) != 1:
             raise ValueError('ModelBench receipt episode is not present exactly once in its suite')
@@ -459,8 +441,6 @@ class ModelBenchRunReceipt(StrictModel):
             raise ValueError('ModelBench receipt episode manifest does not match its suite entry')
         if self.public_package_sha256 != entry.public_package_sha256:
             raise ValueError('ModelBench receipt public package does not match its suite entry')
-        if self.official_score_eligible and not suite.official_score_eligible:
-            raise ValueError('ModelBench receipt cannot be official when its suite is not eligible')
 
 
 class ModelBenchEvaluationRecord(StrictModel):

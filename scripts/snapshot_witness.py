@@ -10,6 +10,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from simreplay.snapshot_capture import SnapshotCaptureError, build_checkpoint_from_capture
+from simreplay.snapshot_capture_schema import SnapshotCaptureManifest
 from simreplay.snapshot_witness import (
     SnapshotWitnessError,
     build_snapshot_witness_request,
@@ -33,6 +35,12 @@ def _parser() -> argparse.ArgumentParser:
         )
     )
     commands = parser.add_subparsers(dest='command', required=True)
+
+    checkpoint = commands.add_parser('build-checkpoint')
+    checkpoint.add_argument('--capture-manifest', type=Path, required=True)
+    checkpoint.add_argument('--snapshot-root', type=Path, required=True)
+    checkpoint.add_argument('--maximum-source-bytes', type=int, default=64 * 1024 * 1024)
+    checkpoint.add_argument('--output', type=Path, required=True)
 
     key_id = commands.add_parser('key-id')
     key_id.add_argument('--public-key', type=Path, required=True)
@@ -109,6 +117,16 @@ def _issue(arguments: argparse.Namespace) -> None:
     _write_new(arguments.output, request.model_dump_json(indent=2))
 
 
+def _build_checkpoint(arguments: argparse.Namespace) -> None:
+    manifest = SnapshotCaptureManifest.model_validate_json(arguments.capture_manifest.read_text(encoding='utf-8'))
+    checkpoint = build_checkpoint_from_capture(
+        manifest,
+        snapshot_root=arguments.snapshot_root,
+        maximum_source_bytes=arguments.maximum_source_bytes,
+    )
+    _write_new(arguments.output, checkpoint.model_dump_json(indent=2))
+
+
 def _key_id(arguments: argparse.Namespace) -> None:
     print(ed25519_public_key_sha256(arguments.public_key, openssl_executable=arguments.openssl))
 
@@ -150,7 +168,9 @@ def _verify(arguments: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     try:
-        if arguments.command == 'key-id':
+        if arguments.command == 'build-checkpoint':
+            _build_checkpoint(arguments)
+        elif arguments.command == 'key-id':
             _key_id(arguments)
         elif arguments.command == 'issue-request':
             _issue(arguments)
@@ -158,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             _witness(arguments)
         else:
             _verify(arguments)
-    except (OSError, ValidationError, SnapshotWitnessError, ValueError) as error:
+    except (OSError, ValidationError, SnapshotCaptureError, SnapshotWitnessError, ValueError) as error:
         print(f'snapshot witness failed: {error}', file=sys.stderr)
         return 2
     return 0

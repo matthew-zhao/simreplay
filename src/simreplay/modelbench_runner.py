@@ -55,6 +55,7 @@ from simreplay.modelbench_schema import (
     ModelBenchRunReceipt,
     ModelBenchRunStatus,
     ModelBenchSystemSpec,
+    ModelBenchTier,
     ModelBenchTokenUsage,
 )
 from simreplay.modelbench_suite import GeneratedModelBenchSuite, modelbench_system_protocol
@@ -242,8 +243,8 @@ def run_local_modelbench_episode(
     executor adds a container boundary. Neither local path can issue a sealed score.
     """
 
-    if suite.manifest.official_score_eligible:
-        raise ValueError('the local ModelBench runner cannot execute an official suite')
+    if suite.manifest.tier not in {ModelBenchTier.CONFORMANCE, ModelBenchTier.DEVELOPMENT}:
+        raise ValueError('the local ModelBench runner cannot execute a sealed suite')
     if episode.spec.tier != suite.manifest.tier:
         raise ValueError('ModelBench episode tier does not match its suite')
     suite.spec_for_episode(episode.spec.episode_id)

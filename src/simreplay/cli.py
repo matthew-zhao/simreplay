@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import tempfile
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 from simreplay.adapters.cimmsim import CImmSimFixtureParser
@@ -47,6 +49,16 @@ from simreplay.modelbench_harness import (
     CursorAgentAdapter,
 )
 from simreplay.modelbench_isolation import DockerIsolatedHarnessExecutor, DockerIsolationContract
+from simreplay.modelbench_official import (
+    audit_modelbench_official_release,
+    modelbench_official_eligibility_policy,
+)
+from simreplay.modelbench_official_schema import (
+    ModelBenchOfficialReleaseEvidence,
+    ModelBenchOfficialReleaseHistory,
+    ModelBenchReleaseAttestationReceipt,
+    ModelBenchReleaseTrustPolicy,
+)
 from simreplay.modelbench_package import (
     build_modelbench_public_package,
     write_modelbench_public_package,
@@ -60,7 +72,7 @@ from simreplay.modelbench_runner import (
     probe_harness_binary,
     run_local_modelbench_episode,
 )
-from simreplay.modelbench_schema import ModelBenchTier
+from simreplay.modelbench_schema import ModelBenchSuiteManifest, ModelBenchTier
 from simreplay.modelbench_scoring import compare_modelbench_systems
 from simreplay.modelbench_suite import build_modelbench_suite, summarize_modelbench_suite
 from simreplay.schema import EngineDescriptor, RunStatus
@@ -69,6 +81,8 @@ _CLINICAL_EPISODES = ('cove', 'hvtn702')
 _CLINICAL_PROFILES = ('smoke', 'large-development')
 _MODELBENCH_LOCAL_TIERS = ('conformance', 'development')
 _MODELBENCH_HARNESSES = ('codex', 'claude-code', 'cursor')
+_MODELBENCH_OFFICIAL_INPUT_LIMIT = 128 * 1024 * 1024
+_MODELBENCH_OFFICIAL_INELIGIBLE_EXIT = 3
 
 
 def _doctor() -> int:
@@ -778,6 +792,163 @@ def _modelbench_release_blueprint() -> int:
     return 0
 
 
+def _modelbench_official_audit(arguments: argparse.Namespace) -> int:
+    leaderboard = ModelBenchSuiteManifest.model_validate_json(
+        _read_modelbench_official_input(arguments.leaderboard_manifest, label='leaderboard manifest')
+    )
+    reserve = (
+        ModelBenchSuiteManifest.model_validate_json(
+            _read_modelbench_official_input(arguments.reserve_manifest, label='reserve manifest')
+        )
+        if arguments.reserve_manifest is not None
+        else None
+    )
+    evidence = (
+        ModelBenchOfficialReleaseEvidence.model_validate_json(
+            _read_modelbench_official_input(arguments.release_evidence, label='release evidence')
+        )
+        if arguments.release_evidence is not None
+        else None
+    )
+    prior_release_history = (
+        ModelBenchOfficialReleaseHistory.model_validate_json(
+            _read_modelbench_official_input(arguments.prior_release_history, label='prior release history')
+        )
+        if arguments.prior_release_history is not None
+        else None
+    )
+    attestation = (
+        ModelBenchReleaseAttestationReceipt.model_validate_json(
+            _read_modelbench_official_input(arguments.attestation, label='release attestation')
+        )
+        if arguments.attestation is not None
+        else None
+    )
+    trust_policy = (
+        ModelBenchReleaseTrustPolicy.model_validate_json(
+            _read_modelbench_official_input(arguments.trust_policy, label='release trust policy')
+        )
+        if arguments.trust_policy is not None
+        else None
+    )
+    evaluated_at = arguments.evaluated_at or datetime.now(timezone.utc)
+    report = audit_modelbench_official_release(
+        leaderboard,
+        reserve=reserve,
+        evidence=evidence,
+        prior_release_history=prior_release_history,
+        attestation=attestation,
+        trust_policy=trust_policy,
+        public_key_paths=_modelbench_official_public_keys(arguments.public_key),
+        expected_prior_release_history_sha256=arguments.expected_prior_release_history_sha256,
+        expected_trust_policy_sha256=arguments.expected_trust_policy_sha256,
+        expected_eligibility_policy_sha256=arguments.expected_eligibility_policy_sha256,
+        expected_openssl_sha256=arguments.expected_openssl_sha256,
+        evaluated_at=evaluated_at,
+        openssl_executable=arguments.openssl,
+    )
+    eligible = report.official_score_eligible
+    print(
+        json.dumps(
+            {
+                'status': 'eligible' if eligible else 'ineligible',
+                'operation': 'modelbench_official_audit',
+                'report': report.model_dump(mode='json'),
+                'input_commitments': {
+                    'local_eligibility_policy_sha256': sha256_json(modelbench_official_eligibility_policy()),
+                    'leaderboard_manifest_sha256': sha256_json(leaderboard),
+                    'reserve_manifest_sha256': sha256_json(reserve) if reserve is not None else None,
+                    'release_evidence_sha256': sha256_json(evidence) if evidence is not None else None,
+                    'prior_release_history_sha256': (
+                        sha256_json(prior_release_history) if prior_release_history is not None else None
+                    ),
+                    'attestation_receipt_sha256': sha256_json(attestation) if attestation is not None else None,
+                    'trust_policy_sha256': sha256_json(trust_policy) if trust_policy is not None else None,
+                },
+                'out_of_band_pins': {
+                    'expected_prior_release_history_sha256': arguments.expected_prior_release_history_sha256,
+                    'expected_trust_policy_sha256': arguments.expected_trust_policy_sha256,
+                    'expected_eligibility_policy_sha256': arguments.expected_eligibility_policy_sha256,
+                    'expected_openssl_sha256': arguments.expected_openssl_sha256,
+                },
+                'interpretation': (
+                    'Release eligibility verification only. Passing means the signed release satisfies the '
+                    'predeclared readiness gates; it is not a participant score and does not run an official scorer.'
+                    if eligible
+                    else 'Fail-closed release readiness report. Raw local manifests, receipts, or digest strings '
+                    'cannot mint official status; resolve every blocker before operating a sealed evaluator.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0 if eligible else _MODELBENCH_OFFICIAL_INELIGIBLE_EXIT
+
+
+def _read_modelbench_official_input(path: Path, *, label: str) -> bytes:
+    candidate = path.expanduser()
+    if candidate.is_symlink():
+        raise ValueError(f'ModelBench official {label} cannot be a symlink')
+    flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
+    try:
+        descriptor = os.open(candidate, flags)
+    except OSError as error:
+        raise ValueError(f'ModelBench official {label} is unavailable') from error
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f'ModelBench official {label} must be a regular file')
+        if metadata.st_size > _MODELBENCH_OFFICIAL_INPUT_LIMIT:
+            raise ValueError(f'ModelBench official {label} exceeds the input size limit')
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := os.read(descriptor, min(1024 * 1024, _MODELBENCH_OFFICIAL_INPUT_LIMIT + 1 - total)):
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > _MODELBENCH_OFFICIAL_INPUT_LIMIT:
+                raise ValueError(f'ModelBench official {label} exceeds the input size limit')
+        return b''.join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def _modelbench_official_public_keys(values: list[str]) -> dict[str, Path]:
+    result: dict[str, Path] = {}
+    for value in values:
+        attestor_id, separator, path = value.partition('=')
+        if (
+            not separator
+            or not attestor_id
+            or not path
+            or attestor_id in result
+            or not attestor_id[0].isalnum()
+            or any(
+                character not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-'
+                for character in attestor_id
+            )
+        ):
+            raise ValueError('--public-key values must be unique canonical ATTESTOR_ID=PATH pairs')
+        result[attestor_id] = Path(path).expanduser()
+    return result
+
+
+def _modelbench_official_timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError('timestamp must be ISO 8601') from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise argparse.ArgumentTypeError('timestamp must include a UTC offset')
+    return parsed.astimezone(timezone.utc)
+
+
+def _sha256_digest(value: str) -> str:
+    if len(value) != 64 or any(character not in '0123456789abcdef' for character in value):
+        raise argparse.ArgumentTypeError('value must be a lowercase SHA-256 digest')
+    return value
+
+
 def _modelbench_anchor_inventory(arguments: argparse.Namespace) -> int:
     inventory = AnchorIntakeInventory.model_validate_json(arguments.inventory.read_text(encoding='utf-8'))
     catalog = build_anchor_intake_catalog_from_inventory(arguments.snapshot_root, inventory)
@@ -958,6 +1129,57 @@ def build_parser() -> argparse.ArgumentParser:
         'modelbench-release-blueprint',
         help='show the non-minting 1000-episode leaderboard and 250-episode reserve gates',
     )
+    official_audit = subparsers.add_parser(
+        'modelbench-official-audit',
+        help='fail-closed audit of signed sealed-release eligibility artifacts',
+    )
+    official_audit.add_argument('--leaderboard-manifest', type=Path, required=True)
+    official_audit.add_argument('--reserve-manifest', type=Path)
+    official_audit.add_argument('--release-evidence', type=Path)
+    official_audit.add_argument(
+        '--prior-release-history',
+        type=Path,
+        help='append-only prior-release registry; genesis is an explicit empty registry',
+    )
+    official_audit.add_argument(
+        '--expected-prior-release-history-sha256',
+        type=_sha256_digest,
+        help='immutable prior-release-history root obtained out of band; required for official eligibility',
+    )
+    official_audit.add_argument('--attestation', type=Path)
+    official_audit.add_argument('--trust-policy', type=Path)
+    official_audit.add_argument(
+        '--expected-trust-policy-sha256',
+        type=_sha256_digest,
+        help='immutable trust-policy root obtained out of band, separately from the release artifacts',
+    )
+    official_audit.add_argument(
+        '--expected-eligibility-policy-sha256',
+        type=_sha256_digest,
+        help='immutable SHA-256 of the authorized eligibility policy obtained out of band',
+    )
+    official_audit.add_argument(
+        '--public-key',
+        action='append',
+        default=[],
+        metavar='ATTESTOR_ID=PATH',
+        help='trusted release-attestor public key; may be repeated',
+    )
+    official_audit.add_argument(
+        '--openssl',
+        type=Path,
+        help='OpenSSL 3 verifier executable whose exact digest is pinned out of band',
+    )
+    official_audit.add_argument(
+        '--expected-openssl-sha256',
+        type=_sha256_digest,
+        help='immutable SHA-256 of the authorized OpenSSL verifier executable',
+    )
+    official_audit.add_argument(
+        '--evaluated-at',
+        type=_modelbench_official_timestamp,
+        help='aware ISO-8601 verification timestamp; current UTC time by default',
+    )
     anchor_inventory = subparsers.add_parser(
         'modelbench-anchor-inventory',
         help='verify frozen CT.gov candidate bytes and report non-minting anchor-intake states',
@@ -997,6 +1219,8 @@ def main(argv: list[str] | None = None) -> int:
         return _modelbench_compare(arguments)
     if arguments.command == 'modelbench-release-blueprint':
         return _modelbench_release_blueprint()
+    if arguments.command == 'modelbench-official-audit':
+        return _modelbench_official_audit(arguments)
     if arguments.command == 'modelbench-anchor-inventory':
         return _modelbench_anchor_inventory(arguments)
     if arguments.command == 'cimmsim-open-set-show':

@@ -63,6 +63,11 @@ reported as a simulator run.
   isolated no-gateway network, an exact-host TLS CONNECT broker, and persisted isolation receipts.
   External snapshot witnesses independently re-fetch prospective source checkpoints and require a
   signed quorum from at least two distinct operators before the release bridge accepts them.
+- A fail-closed official-release audit binds sealed suites, prospective anchor evidence, authorized
+  release signatures, out-of-band verifier/trust pins, and append-only cross-release history. See
+  [the official-release guide](docs/modelbench_official_release.md). The current repository remains
+  ineligible: it has zero prospective Tier-A anchors, no sealed 1,000/250 suites, and no official
+  scorer.
 
 The clinical task reports operating characteristics such as power, Type I error, expected sample
 size, false advancement, robustness, and forecast calibration rather than rewarding a single lucky

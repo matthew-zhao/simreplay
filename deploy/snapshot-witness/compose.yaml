@@ -1,0 +1,52 @@
+services:
+  snapshot-witness:
+    # Production deployments must use a registry digest, never a mutable tag.
+    image: ${SIMREPLAY_WITNESS_IMAGE:?set a digest-pinned image such as registry.example/simreplay-witness@sha256:...}
+    init: true
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1.0
+    ports:
+      # Terminate TLS or a mutually authenticated private tunnel on the host.
+      - 127.0.0.1:${SIMREPLAY_WITNESS_HOST_PORT:-18080}:8080
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=65532,gid=65532,mode=0700
+    volumes:
+      - witness-replay-state:/var/lib/simreplay-witness
+    secrets:
+      - witness-private-key
+      - witness-public-key
+      - witness-bearer-token
+    environment:
+      SIMREPLAY_WITNESS_ID: ${SIMREPLAY_WITNESS_ID:?required}
+      SIMREPLAY_WITNESS_OPERATOR_ID: ${SIMREPLAY_WITNESS_OPERATOR_ID:?required}
+      SIMREPLAY_WITNESS_PRIVATE_KEY_FILE: /run/secrets/witness-private-key
+      SIMREPLAY_WITNESS_PUBLIC_KEY_FILE: /run/secrets/witness-public-key
+      SIMREPLAY_WITNESS_BEARER_TOKEN_FILE: /run/secrets/witness-bearer-token
+      SIMREPLAY_WITNESS_FETCHER_ARTIFACT_SHA256: ${SIMREPLAY_WITNESS_FETCHER_ARTIFACT_SHA256:?required}
+      SIMREPLAY_WITNESS_PERMITTED_HOSTS: ${SIMREPLAY_WITNESS_PERMITTED_HOSTS:?required}
+      SIMREPLAY_WITNESS_MAX_REQUEST_BYTES: ${SIMREPLAY_WITNESS_MAX_REQUEST_BYTES:-2097152}
+      SIMREPLAY_WITNESS_MAX_SOURCE_BYTES: ${SIMREPLAY_WITNESS_MAX_SOURCE_BYTES:-67108864}
+      SIMREPLAY_WITNESS_MAX_TOTAL_SOURCE_BYTES: ${SIMREPLAY_WITNESS_MAX_TOTAL_SOURCE_BYTES:-268435456}
+      SIMREPLAY_WITNESS_MAX_SOURCES_PER_REQUEST: ${SIMREPLAY_WITNESS_MAX_SOURCES_PER_REQUEST:-16}
+      SIMREPLAY_WITNESS_FETCH_TIMEOUT_SECONDS: ${SIMREPLAY_WITNESS_FETCH_TIMEOUT_SECONDS:-30}
+      SIMREPLAY_WITNESS_MAX_TOTAL_FETCH_SECONDS: ${SIMREPLAY_WITNESS_MAX_TOTAL_FETCH_SECONDS:-120}
+      SIMREPLAY_WITNESS_MAX_CONCURRENCY: ${SIMREPLAY_WITNESS_MAX_CONCURRENCY:-4}
+
+volumes:
+  witness-replay-state:
+
+secrets:
+  witness-private-key:
+    file: ${SIMREPLAY_WITNESS_PRIVATE_KEY_FILE:?required}
+  witness-public-key:
+    file: ${SIMREPLAY_WITNESS_PUBLIC_KEY_FILE:?required}
+  witness-bearer-token:
+    file: ${SIMREPLAY_WITNESS_BEARER_TOKEN_FILE:?required}

@@ -298,7 +298,10 @@ def test_refetch_uses_validated_ip_for_socket_and_original_hostname_for_tls(
         def getheaders(self) -> list[tuple[str, str]]:
             return [('Content-Type', 'application/json'), ('Date', 'new-date')]
 
-        def read(self, _limit: int) -> bytes:
+        def read1(self, _limit: int) -> bytes:
+            if getattr(self, '_read', False):
+                return b''
+            self._read = True
             return BODY
 
     class Connection:
@@ -309,6 +312,7 @@ def test_refetch_uses_validated_ip_for_socket_and_original_hostname_for_tls(
             **_kwargs: object,
         ) -> None:
             connections.append((hostname, resolved_ip))
+            self.sock = None
 
         def request(self, *_args: object, **_kwargs: object) -> None:
             return None

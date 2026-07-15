@@ -18,6 +18,8 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
+import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,6 +44,7 @@ _ED25519_SPKI_PREFIX = bytes.fromhex('302a300506032b6570032100')
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _DEFAULT_MAX_SOURCE_BYTES = 64 * 1024 * 1024
 _DEFAULT_TIMEOUT_SECONDS = 30.0
+_DEFAULT_MAX_TOTAL_FETCH_SECONDS = 120.0
 _USER_AGENT = 'SimReplay-Snapshot-Witness/0.1'
 
 
@@ -78,6 +81,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         raw_socket = socket.create_connection((self._resolved_ip, self.port), self.timeout)
+        self.sock = raw_socket
         try:
             self.sock = self._tls_context.wrap_socket(raw_socket, server_hostname=self.host)
         except BaseException:
@@ -139,6 +143,7 @@ def witness_snapshot_request(
     allowed_https_hosts: Sequence[str],
     maximum_source_bytes: int = _DEFAULT_MAX_SOURCE_BYTES,
     timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
+    maximum_total_fetch_seconds: float = _DEFAULT_MAX_TOTAL_FETCH_SECONDS,
     openssl_executable: Path | None = None,
 ) -> SnapshotWitnessReceipt:
     """Independently re-fetch every source, require an exact match, then sign.
@@ -156,6 +161,7 @@ def witness_snapshot_request(
         allowed_https_hosts=allowed_https_hosts,
         maximum_source_bytes=maximum_source_bytes,
         timeout_seconds=timeout_seconds,
+        maximum_total_fetch_seconds=maximum_total_fetch_seconds,
     )
     observed_at = _utc_now()
     statement = _build_statement_after_refetch(
@@ -327,11 +333,14 @@ def _refetch_snapshot_sources(
     allowed_https_hosts: Sequence[str],
     maximum_source_bytes: int,
     timeout_seconds: float,
+    maximum_total_fetch_seconds: float = _DEFAULT_MAX_TOTAL_FETCH_SECONDS,
 ) -> tuple[SnapshotWitnessObservation, ...]:
     if maximum_source_bytes <= 0:
         raise SnapshotWitnessFetchError('maximum source bytes must be positive')
     if not 0 < timeout_seconds <= 300:
         raise SnapshotWitnessFetchError('witness timeout must be in (0, 300] seconds')
+    if not 0 < maximum_total_fetch_seconds <= 600:
+        raise SnapshotWitnessFetchError('witness total fetch deadline must be in (0, 600] seconds')
     expected_hosts = {_url_hostname(url) for source in request.checkpoint.sources for url in source.redirect_chain}
     supplied_hosts = {_validate_allowed_hostname(host) for host in allowed_https_hosts}
     if supplied_hosts != expected_hosts:
@@ -339,6 +348,7 @@ def _refetch_snapshot_sources(
             'broker HTTPS host allowlist must exactly equal the hosts in the committed redirect chains'
         )
     context = ssl.create_default_context()
+    deadline = time.monotonic() + maximum_total_fetch_seconds
     return tuple(
         _refetch_one_source(
             source,
@@ -346,6 +356,7 @@ def _refetch_snapshot_sources(
             context=context,
             maximum_source_bytes=maximum_source_bytes,
             timeout_seconds=timeout_seconds,
+            deadline=deadline,
         )
         for source in request.checkpoint.sources
     )
@@ -358,6 +369,7 @@ def _refetch_one_source(
     context: ssl.SSLContext,
     maximum_source_bytes: int,
     timeout_seconds: float,
+    deadline: float,
 ) -> SnapshotWitnessObservation:
     current_url = source.requested_url
     observed_chain = [current_url]
@@ -366,6 +378,7 @@ def _refetch_one_source(
     final_body = b''
 
     for redirect_index in range(len(source.redirect_chain)):
+        _remaining_fetch_seconds(deadline)
         parsed = urlsplit(current_url)
         hostname = _url_hostname(current_url)
         if hostname not in allowed_hosts:
@@ -377,12 +390,16 @@ def _refetch_one_source(
         response_body: bytes | None = None
         last_error: BaseException | None = None
         for resolved_ip in resolved_ips:
+            remaining = _remaining_fetch_seconds(deadline)
             connection = _PinnedHTTPSConnection(
                 hostname,
                 resolved_ip,
-                timeout=timeout_seconds,
+                timeout=min(timeout_seconds, remaining),
                 context=context,
             )
+            deadline_timer = threading.Timer(remaining, connection.close)
+            deadline_timer.daemon = True
+            deadline_timer.start()
             try:
                 connection.request(
                     'GET',
@@ -395,11 +412,18 @@ def _refetch_one_source(
                     },
                 )
                 response = connection.getresponse()
+                _remaining_fetch_seconds(deadline)
                 response_status = response.status
                 response_headers = _normalize_response_headers(response.getheaders())
                 if response_status not in _REDIRECT_STATUSES:
                     _reject_oversized_content_length(response_headers, maximum_source_bytes)
-                    response_body = response.read(maximum_source_bytes + 1)
+                    response_body = _read_response_body_with_deadline(
+                        response,
+                        connection,
+                        maximum_source_bytes=maximum_source_bytes,
+                        timeout_seconds=timeout_seconds,
+                        deadline=deadline,
+                    )
                     if len(response_body) > maximum_source_bytes:
                         raise SnapshotWitnessFetchError(
                             f'snapshot source exceeds {maximum_source_bytes} bytes: {source.source_id}'
@@ -410,6 +434,7 @@ def _refetch_one_source(
             except (OSError, ssl.SSLError, http.client.HTTPException) as error:
                 last_error = error
             finally:
+                deadline_timer.cancel()
                 connection.close()
         if response_status is None:
             raise SnapshotWitnessFetchError(f'HTTPS fetch failed for {source.source_id}: {type(last_error).__name__}')
@@ -454,6 +479,36 @@ def _refetch_one_source(
     )
     _require_observation_match(source, observation)
     return observation
+
+
+def _remaining_fetch_seconds(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SnapshotWitnessFetchError('snapshot witness total fetch deadline exceeded')
+    return remaining
+
+
+def _read_response_body_with_deadline(
+    response: http.client.HTTPResponse,
+    connection: _PinnedHTTPSConnection,
+    *,
+    maximum_source_bytes: int,
+    timeout_seconds: float,
+    deadline: float,
+) -> bytes:
+    """Read in bounded chunks while tightening the socket to the absolute deadline."""
+
+    body = bytearray()
+    while True:
+        remaining = _remaining_fetch_seconds(deadline)
+        if connection.sock is not None:
+            connection.sock.settimeout(min(timeout_seconds, remaining))
+        chunk = response.read1(min(64 * 1024, maximum_source_bytes + 1 - len(body)))
+        if not chunk:
+            return bytes(body)
+        body.extend(chunk)
+        if len(body) > maximum_source_bytes:
+            return bytes(body)
 
 
 def _build_statement_after_refetch(
