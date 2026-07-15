@@ -1,0 +1,53 @@
+DoPeptideList_I:
+	Read class I peptide list from file? NO
+
+=========================================================================
+
+Allele: TEST_A_0001
+Pseudo sequence: ACDEFGHIKLMNPQR
+Threshold: 1.000000
+Max score: 4.000000
+
+----------------------------------
+Antigen sequence (file: /synthetic/JOB_A.FSA_1_001)
+----------------------------------
+
+ACDEFGHIKLMNPQRSTVWY
+
+Epitopes of protein 0 ------------
+0] pos=2 score=0.250000 (unnormalised=1.0000000000) DEFGHIKLM
+1] pos=-1 score=0.750000 (unnormalised=3.0000000000) non-binding event
+
+=========================================================================
+
+Allele: TEST_A_0001
+Pseudo sequence: ACDEFGHIKLMNPQR
+Threshold: 1.000000
+Max score: 4.000000
+
+Epitopes of protein 0 ------------
+0] pos=2 score=0.250000 (unnormalised=1.0000000000) DEFGHIKLM
+1] pos=-1 score=0.750000 (unnormalised=3.0000000000) non-binding event
+
+=========================================================================
+
+Allele: TEST_B_0001
+Pseudo sequence: QRSTVWYACDEFGHI
+Threshold: 1.000000
+Max score: 4.000000
+
+Epitopes of protein 0 ------------
+0] pos=4 score=0.500000 (unnormalised=2.0000000000) FGHIKLMNP
+1] pos=-1 score=0.500000 (unnormalised=2.0000000000) non-binding event
+
+=========================================================================
+
+Allele: TEST_B_0002
+Pseudo sequence: KLMNPQRSTVWYACD
+Threshold: 1.000000
+Max score: 4.000000
+
+Epitopes of protein 0 ------------
+0] pos=6 score=0.625000 (unnormalised=2.5000000000) HIKLMNPQR
+1] pos=-1 score=0.375000 (unnormalised=1.5000000000) non-binding event
+

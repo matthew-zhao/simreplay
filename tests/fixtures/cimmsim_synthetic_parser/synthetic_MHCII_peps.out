@@ -1,0 +1,25 @@
+DoPeptideList_II:
+	Read class II peptide list from file? NO
+
+=========================================================================
+
+Allele: TEST_DR_0001
+Pseudo sequence: ACDEFGHIKLMNPQR
+Threshold: 1.000000
+Max score: 4.000000
+
+Epitopes of protein 0 ------------
+0] pos=1 score=0.250000 (unnormalised=1.0000000000) ACDEFGHIKLMNPQR
+1] pos=-1 score=0.750000 (unnormalised=3.0000000000) non-binding event
+
+=========================================================================
+
+Allele: TEST_DR_0002
+Pseudo sequence: QRSTVWYACDEFGHI
+Threshold: 1.000000
+Max score: 4.000000
+
+Epitopes of protein 0 ------------
+0] pos=3 score=0.500000 (unnormalised=2.0000000000) DEFGHIKLMNPQRST
+1] pos=-1 score=0.500000 (unnormalised=2.0000000000) non-binding event
+

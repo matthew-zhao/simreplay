@@ -1,0 +1,150 @@
+# SimReplay
+
+SimReplay is a simulator-backed benchmark and reinforcement-learning environment for vaccine R&D
+decisions. It is deliberately separate from VaxReplay:
+
+- **VaxReplay** evaluates decisions against frozen real-world evidence and later real outcomes.
+- **SimReplay** evaluates counterfactual policies inside explicit, versioned simulation models.
+
+A SimReplay score is therefore a claim about performance under simulator assumptions. It is never
+promoted to Tier A real-world evidence, and it is not evidence that a system can develop a safe or
+effective vaccine.
+
+The first integrations target:
+
+1. `simtrial` for clinical-trial simulation and trial-design decisions.
+2. C-ImmSim for antigen/immune-response simulations.
+
+The repository distinguishes real engine execution from remote execution and fixture replay. A
+fixture can test parsing and benchmark plumbing, but it cannot mint new scientific labels or be
+reported as a simulator run.
+
+## Current implementation
+
+- A version-checked `simtrial` 1.0.2 development container adapter that generates a complete latent
+  time-to-event trial, exposes only the committed interim cut, and records content hashes for the
+  engine, runtime, request, input, stdout, stderr, and normalized output.
+- Transparent COVE and HVTN-702-protocol-calibrated clinical-design cohorts. A model proposes
+  enrollment, duration, event looks, decision boundaries, and operating-characteristic forecasts;
+  fixed private banks cover null, no-benefit, target, delayed, waning, incidence, dropout, and
+  enrollment worlds. HVTN 702 is explicitly a simplified Cox futility surrogate, not a faithful
+  reconstruction of its historical stopping rule.
+- Deterministic, independently retryable clinical-bank shards with exact merge-then-score
+  aggregation. The larger development profiles contain 7,000 COVE replications in 55 shards or
+  6,500 HVTN 702 replications in 51 shards at the default 128-replication shard size.
+- One-sided Monte Carlo uncertainty bounds, conservative rewards, and tri-state statistical
+  certification. Tiny smoke banks remain permanently ineligible for certification.
+- A strict C-ImmSim output parser with synthetic grammar fixtures plus a human-operated external
+  capture/receipt boundary. No C-ImmSim execution is claimed, and captured reports are never
+  reward-eligible; a real adapter remains gated on a licensed executable or explicit permission.
+- An unscored, open-set C-ImmSim task interface backed by a content-addressed UniProt spike FASTA.
+  A model nominates arbitrary residue intervals and forecasts response channels; no candidate menu
+  is supplied.
+- Engine-neutral episode, observation, action, private-world commitment, deterministic seed, reward,
+  and one-shot environment contracts.
+- A conformance-only synthetic portfolio task that tests visible-information and clairvoyant
+  baselines without presenting its output as vaccine biology.
+- ModelBench V0: a model-in-the-loop clinical-design benchmark with shell-free Codex, Claude Code,
+  and Cursor adapters; exactly 5 conformance episodes and 200 transparent development episodes
+  built from 8 historical vaccine-trial anchors, 5 structural motifs, and 5 public calibrations,
+  with 54,400 bank-kind-budgeted development replications. The primary comparison is harness plus
+  model, with a separate fixed-runner model-only contract. Scores macro-average historical-anchor
+  clusters after family aggregation and use anchor-cluster uncertainty rather than pretending all
+  40 families are independent.
+  Reward V0.2 weights resource use equally across null, harm, target, and robustness bank kinds.
+  Append-only, suite-and-system-bound local result stores support resume, complete-suite scoring,
+  and paired system comparison; five transparent deterministic baselines probe reward behavior
+  without reading private banks. The planned sealed release is at least 1,000 episodes across at
+  least 30 scientific anchors plus a disjoint 250-episode reserve; neither sealed set exists yet,
+  and all local ModelBench scores are non-official.
+  See [the anchor-intake contract](docs/modelbench_anchor_intake.md) for frozen ClinicalTrials.gov
+  screening, pre-cutoff source witnessing, normalization gates, and honest shortfall accounting.
+- An optional OS-enforced ModelBench worker path with read-only Docker filesystem mounts, an
+  isolated no-gateway network, an exact-host TLS CONNECT broker, and persisted isolation receipts.
+  External snapshot witnesses independently re-fetch prospective source checkpoints and require a
+  signed quorum from at least two distinct operators before the release bridge accepts them.
+
+The clinical task reports operating characteristics such as power, Type I error, expected sample
+size, false advancement, robustness, and forecast calibration rather than rewarding a single lucky
+trajectory. It is protocol-calibrated synthetic data, not reconstructed trial participants.
+
+Locally built engine images are explicitly `unverified_dev`; they execute real code but cannot mint
+official benchmark labels until a release builder verifies and allowlists an image attestation.
+
+## Design principles
+
+- Commit the exact engine, adapter, runtime, configuration, cohort rule, and seed-root commitment.
+- Derive independent random streams by name rather than tool-call order.
+- Keep observations, latent world state, simulator outcomes, and reward computation separate.
+- Report an information-constrained oracle as the fair baseline and an omniscient oracle only as a
+  ceiling.
+- Publish a score vector; use a frozen scalar reward only for RL training.
+- Evaluate on private parameters and held-out simulator families, not merely unseen seeds.
+- Never combine SimReplay and real VaxReplay scores into one leaderboard number.
+
+## Development
+
+SimReplay requires Python 3.12 or newer. The simtrial container path additionally requires Docker;
+native execution requires R and an explicitly supported simtrial version. C-ImmSim requirements are
+kept adapter-specific because executable and service availability differ.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.lock
+python -m pip install --no-deps -e .
+pytest
+ruff check .
+ty check src/simreplay
+```
+
+Inspect local engine capabilities without running a simulation:
+
+```bash
+simreplay doctor
+```
+
+Build the pinned simulation image and run the end-to-end smoke test:
+
+```bash
+docker build \
+  -t simreplay-simtrial:1.0.2-r4.5.1-v0.1 \
+  -f engines/simtrial/Dockerfile .
+
+SIMREPLAY_RUN_ENGINE_TESTS=1 pytest tests/test_simtrial_integration.py
+python scripts/smoke_test.py
+simreplay clinical-design-smoke --replications-per-scenario 4
+simreplay clinical-design-smoke \
+  --episode hvtn702 \
+  --replications-per-scenario 4 \
+  --sharded \
+  --shard-size 16 \
+  --workers 2
+simreplay clinical-bank-plan \
+  --episode hvtn702 \
+  --profile large-development \
+  --shard-size 128
+simreplay clinical-bank-run \
+  --episode hvtn702 \
+  --profile large-development \
+  --shard-size 128 \
+  --workers 16
+simreplay cimmsim-open-set-show
+simreplay modelbench-suite-show --tier conformance
+simreplay modelbench-suite-show --tier development
+simreplay modelbench-release-blueprint
+simreplay modelbench-results-show --result-dir "$PWD/.modelbench-results/example"
+simreplay modelbench-score --result-dir "$PWD/.modelbench-results/example" --require-complete
+```
+
+The smoke report distinguishes three things: a real container-backed `simtrial` execution, a
+parser-only synthetic C-ImmSim fixture, and a conformance-only reward/environment check.
+
+See [the architecture](docs/architecture.md), [clinical-design V0](docs/clinical_design_v0.md),
+[clinical sharding](docs/clinical_sharding.md), [simtrial scope](docs/simtrial.md),
+[ModelBench V0](docs/modelbench_v0.md),
+[ModelBench worker isolation](docs/modelbench_isolation.md),
+[external snapshot witnesses](docs/snapshot_witnesses.md),
+[C-ImmSim status](docs/cimmsim.md),
+[the manual C-ImmSim capture boundary](docs/cimmsim_manual_capture.md), and
+[the threat model](docs/threat_model.md).

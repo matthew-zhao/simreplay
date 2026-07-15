@@ -1,0 +1,40 @@
+{
+  "schema_version": "simreplay.simtrial.input.v0.1",
+  "scenario_id": "simtrial-scenario-001",
+  "subject_count": 240,
+  "strata": [
+    {
+      "stratum": "All",
+      "probability": 1.0
+    }
+  ],
+  "randomization_block": [
+    "control",
+    "experimental",
+    "control",
+    "experimental"
+  ],
+  "enrollment_periods": [
+    {
+      "duration": 12.0,
+      "rate": 20.0
+    }
+  ],
+  "failure_periods": [
+    {
+      "stratum": "All",
+      "duration": 3.0,
+      "control_hazard": 0.08664339756999316,
+      "hazard_ratio": 1.0,
+      "dropout_hazard": 0.002
+    },
+    {
+      "stratum": "All",
+      "duration": 100.0,
+      "control_hazard": 0.08664339756999316,
+      "hazard_ratio": 0.4,
+      "dropout_hazard": 0.002
+    }
+  ],
+  "interim_cut_date": 18.0
+}

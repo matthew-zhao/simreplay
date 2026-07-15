@@ -1,0 +1,13 @@
+{
+  "schema_version": "simreplay.cimmsim.parser.v0.1",
+  "fixture_origin": "synthetic_parser_fixture",
+  "engine_output": false,
+  "engine_family": "c-immsim-compatible-grammar",
+  "engine_variant": "hand-authored-parser-test",
+  "notice": "Hand-authored solely to exercise parser structure; this is not C-ImmSim output.",
+  "b_epitopes_sha256": "01946a739bc5d9f388801708527f41418d489aa4d302a0f833740d94e9a01721",
+  "mhci_peptides_sha256": "40a8c50ca73bef8443c1775dadca3733e468f54c2299df7b66363ebde89ef5cd",
+  "mhcii_peptides_sha256": "bf25104265dcaa44985460a5bd684ce75e9b758fa07ff66fdd8b7e1e00372671",
+  "source_run_receipt_sha256": null,
+  "redistribution_authorized": true
+}

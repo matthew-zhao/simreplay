@@ -1,0 +1,1004 @@
+"""SimReplay command-line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+from simreplay.adapters.cimmsim import CImmSimFixtureParser
+from simreplay.adapters.simtrial import DEFAULT_IMAGE, SimtrialContainerAdapter
+from simreplay.adapters.simtrial_design import SimtrialDesignAdapter
+from simreplay.adapters.simtrial_schema import (
+    SimtrialConfiguration,
+    SimtrialOutputPayload,
+    SimtrialScenario,
+    split_simtrial_output,
+)
+from simreplay.canonical import sha256_json
+from simreplay.cimmsim_task_schema import build_cimmsim_open_set_development_task
+from simreplay.clinical_cohort import (
+    ClinicalDevelopmentCohort,
+    build_cove_development_cohort,
+    build_cove_large_development_cohort,
+    build_hvtn702_development_cohort,
+    build_hvtn702_large_development_cohort,
+)
+from simreplay.clinical_design import ClinicalDesignEvaluator
+from simreplay.clinical_design_schema import ClinicalDesignEngineOutput
+from simreplay.clinical_sharded_run import run_sharded_clinical_evaluation
+from simreplay.clinical_sharding import build_clinical_shard_plan
+from simreplay.engine import resolve_executable
+from simreplay.modelbench_anchor_intake import (
+    AnchorIntakeInventory,
+    build_anchor_intake_catalog_from_inventory,
+)
+from simreplay.modelbench_clinical import (
+    MODELBENCH_DEVELOPMENT_REPLICATIONS_PER_SCENARIO_BY_BANK_KIND,
+    modelbench_release_blueprint,
+)
+from simreplay.modelbench_harness import (
+    ClaudeCodeAdapter,
+    CodexCliAdapter,
+    CursorAgentAdapter,
+)
+from simreplay.modelbench_isolation import DockerIsolatedHarnessExecutor, DockerIsolationContract
+from simreplay.modelbench_package import (
+    build_modelbench_public_package,
+    write_modelbench_public_package,
+)
+from simreplay.modelbench_results import (
+    initialize_modelbench_result_store,
+    open_modelbench_result_store,
+)
+from simreplay.modelbench_runner import (
+    build_modelbench_system_spec,
+    probe_harness_binary,
+    run_local_modelbench_episode,
+)
+from simreplay.modelbench_schema import ModelBenchTier
+from simreplay.modelbench_scoring import compare_modelbench_systems
+from simreplay.modelbench_suite import build_modelbench_suite, summarize_modelbench_suite
+from simreplay.schema import EngineDescriptor, RunStatus
+
+_CLINICAL_EPISODES = ('cove', 'hvtn702')
+_CLINICAL_PROFILES = ('smoke', 'large-development')
+_MODELBENCH_LOCAL_TIERS = ('conformance', 'development')
+_MODELBENCH_HARNESSES = ('codex', 'claude-code', 'cursor')
+
+
+def _doctor() -> int:
+    simtrial_adapter = SimtrialContainerAdapter()
+    simtrial = simtrial_adapter.availability()
+    simtrial_report = simtrial.model_dump(mode='json')
+    if simtrial.available:
+        simtrial_report['provenance_status'] = simtrial_adapter.descriptor().provenance_status.value
+        simtrial_report['eligible_to_mint_official_labels'] = False
+    report = {
+        'simtrial': simtrial_report,
+        'c_immsim': {
+            'fixture_parser_available': True,
+            'local_executable_available': False,
+            'remote_capture_enabled': False,
+            'detail': (
+                'The parser is available. Local execution is disabled until an operator supplies '
+                'a licensed, fingerprinted executable; remote capture requires explicit permission.'
+            ),
+        },
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+def _simtrial_smoke(arguments: argparse.Namespace) -> int:
+    scenario = SimtrialScenario.model_validate_json(arguments.scenario.read_text(encoding='utf-8'))
+    configuration = SimtrialConfiguration()
+    adapter = SimtrialContainerAdapter(image=arguments.image)
+    if not adapter.availability().available:
+        raise RuntimeError(adapter.availability().detail)
+    request = adapter.make_request(
+        run_id='simtrial-cli-smoke',
+        scenario=scenario,
+        configuration=configuration,
+        seed=arguments.seed,
+    )
+    with tempfile.TemporaryDirectory(prefix='simreplay-simtrial-') as directory:
+        execution = adapter.run(request, Path(directory))
+    if execution.run_receipt.status != RunStatus.SUCCESS or execution.payload is None:
+        print(execution.model_dump_json(indent=2))
+        return 1
+    output = SimtrialOutputPayload.model_validate(execution.payload)
+    public, _private = split_simtrial_output(scenario, configuration, output)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'engine': execution.run_receipt.engine.model_dump(mode='json'),
+                'output_sha256': execution.run_receipt.output_sha256,
+                'public_observation_sha256': sha256_json(public),
+                'latent_subject_count': len(output.latent_subjects),
+                'visible_subject_count': len(output.visible_subjects),
+                'events': output.analysis.events,
+                'analysis_status': output.analysis.analysis_status,
+                'benefit_z': output.analysis.benefit_z,
+                'p_one_sided': output.analysis.p_one_sided,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _cimmsim_parse(arguments: argparse.Namespace) -> int:
+    parsed = CImmSimFixtureParser().parse_directory(arguments.fixture_dir)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'fixture_origin': parsed.manifest.fixture_origin,
+                'engine_output': parsed.manifest.engine_output,
+                'b_cell_epitope_count': len(parsed.b_cell_epitopes),
+                'mhci_allele_slot_count': len(parsed.mhci_alleles),
+                'mhcii_allele_slot_count': len(parsed.mhcii_alleles),
+                'normalized_sha256': sha256_json(parsed),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _clinical_design_smoke(arguments: argparse.Namespace) -> int:
+    adapter = SimtrialDesignAdapter(image=arguments.image)
+    availability = adapter.availability()
+    if not availability.available:
+        raise RuntimeError(availability.detail)
+    descriptor = adapter.descriptor()
+    cohort = _build_clinical_cohort(
+        episode=arguments.episode,
+        profile='smoke',
+        engine_descriptor=descriptor,
+        replications_per_scenario=arguments.replications_per_scenario,
+    )
+    assert cohort.bundle.private_bank is not None
+    with tempfile.TemporaryDirectory(prefix='simreplay-clinical-design-') as directory:
+        if arguments.sharded:
+            plan = build_clinical_shard_plan(
+                cohort.bundle,
+                maximum_replications_per_shard=arguments.shard_size,
+            )
+            sharded = run_sharded_clinical_evaluation(
+                adapter=adapter,
+                bundle=cohort.bundle,
+                action=cohort.reference_action,
+                plan=plan,
+                workspace=Path(directory),
+                maximum_workers=arguments.workers,
+            )
+            output = sharded.aggregate_output
+            execution_mode = 'sharded'
+            shard_count = len(plan.shards)
+            shard_plan_sha256 = sha256_json(plan)
+            worker_count = arguments.workers
+            engine = descriptor
+        else:
+            execution = adapter.evaluate(
+                run_id='clinical-design-cli-smoke',
+                bundle=cohort.bundle,
+                action=cohort.reference_action,
+                workspace=Path(directory),
+            )
+            if execution.run_receipt.status != RunStatus.SUCCESS or execution.canonical_output_json is None:
+                print(execution.model_dump_json(indent=2))
+                return 1
+            output = ClinicalDesignEngineOutput.model_validate_json(execution.canonical_output_json)
+            execution_mode = 'monolithic'
+            shard_count = 1
+            shard_plan_sha256 = None
+            worker_count = 1
+            engine = execution.run_receipt.engine
+    score = ClinicalDesignEvaluator(cohort.bundle).score(cohort.reference_action, output)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'episode': arguments.episode,
+                'cohort_id': cohort.cohort_id,
+                'episode_id': cohort.bundle.manifest.episode_id,
+                'manifest_sha256': cohort.bundle.manifest_sha256,
+                'prompt_sha256': sha256_json(cohort.bundle.prompt),
+                'transparent_development_anchor': True,
+                'scenario_count': len(cohort.bundle.private_bank.scenarios),
+                'replication_count': len(cohort.bundle.private_bank.replications),
+                'execution_mode': execution_mode,
+                'shard_count': shard_count,
+                'shard_size': arguments.shard_size if arguments.sharded else None,
+                'shard_plan_sha256': shard_plan_sha256,
+                'workers': worker_count,
+                'engine': engine.model_dump(mode='json'),
+                'reference_action': cohort.reference_action.model_dump(mode='json'),
+                'score': score.model_dump(mode='json'),
+                'interpretation': (
+                    'Smoke-only Monte Carlo output inside committed synthetic simtrial worlds; '
+                    'not a real-trial result or an official benchmark score.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _clinical_bank_plan(arguments: argparse.Namespace) -> int:
+    """Inspect a deterministic bank/shard plan without running simulations."""
+
+    adapter = SimtrialDesignAdapter(image=arguments.image)
+    availability = adapter.availability()
+    if not availability.available:
+        raise RuntimeError(availability.detail)
+    cohort = _build_clinical_cohort(
+        episode=arguments.episode,
+        profile=arguments.profile,
+        engine_descriptor=adapter.descriptor(),
+        replications_per_scenario=4,
+    )
+    bank = cohort.bundle.private_bank
+    assert bank is not None
+    plan = build_clinical_shard_plan(
+        cohort.bundle,
+        maximum_replications_per_shard=arguments.shard_size,
+    )
+    scenario_counts = Counter(replication.scenario_id for replication in bank.replications)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'plan_only',
+                'episode': arguments.episode,
+                'profile': arguments.profile,
+                'cohort_id': cohort.cohort_id,
+                'episode_id': cohort.bundle.manifest.episode_id,
+                'manifest_sha256': cohort.bundle.manifest_sha256,
+                'private_bank_commitment_sha256': (cohort.bundle.manifest.private_bank_commitment_sha256),
+                'bank_purpose': bank.bank_purpose.value,
+                'scenario_count': len(bank.scenarios),
+                'scenario_replication_counts': dict(sorted(scenario_counts.items())),
+                'replication_count': len(bank.replications),
+                'shard_size': plan.maximum_replications_per_shard,
+                'shard_count': len(plan.shards),
+                'shard_plan_sha256': sha256_json(plan),
+                'shards': [
+                    {
+                        'shard_id': shard.shard_id,
+                        'shard_index': shard.shard_index,
+                        'replication_count': len(shard.replication_ids),
+                        'replication_ids_sha256': shard.replication_ids_sha256,
+                    }
+                    for shard in plan.shards
+                ],
+                'engine': cohort.bundle.engine_descriptor.model_dump(mode='json'),
+                'interpretation': (
+                    'Deterministic plan inspection only; no simulations or rewards were produced. '
+                    'The summary omits replication seeds and private scenario parameters.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _clinical_bank_run(arguments: argparse.Namespace) -> int:
+    """Execute and score one complete transparent development bank in shards."""
+
+    adapter = SimtrialDesignAdapter(image=arguments.image)
+    availability = adapter.availability()
+    if not availability.available:
+        raise RuntimeError(availability.detail)
+    descriptor = adapter.descriptor()
+    cohort = _build_clinical_cohort(
+        episode=arguments.episode,
+        profile=arguments.profile,
+        engine_descriptor=descriptor,
+        replications_per_scenario=arguments.replications_per_scenario,
+    )
+    bank = cohort.bundle.private_bank
+    assert bank is not None
+    plan = build_clinical_shard_plan(
+        cohort.bundle,
+        maximum_replications_per_shard=arguments.shard_size,
+    )
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix='simreplay-clinical-bank-') as directory:
+        sharded = run_sharded_clinical_evaluation(
+            adapter=adapter,
+            bundle=cohort.bundle,
+            action=cohort.reference_action,
+            plan=plan,
+            workspace=Path(directory),
+            maximum_workers=arguments.workers,
+        )
+    elapsed_seconds = time.monotonic() - started
+    score = ClinicalDesignEvaluator(cohort.bundle).score(
+        cohort.reference_action,
+        sharded.aggregate_output,
+    )
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'run_sharded_bank',
+                'episode': arguments.episode,
+                'profile': arguments.profile,
+                'cohort_id': cohort.cohort_id,
+                'episode_id': cohort.bundle.manifest.episode_id,
+                'manifest_sha256': cohort.bundle.manifest_sha256,
+                'private_bank_commitment_sha256': (cohort.bundle.manifest.private_bank_commitment_sha256),
+                'bank_purpose': bank.bank_purpose.value,
+                'scenario_count': len(bank.scenarios),
+                'replication_count': len(bank.replications),
+                'shard_size': plan.maximum_replications_per_shard,
+                'shard_count': len(plan.shards),
+                'shard_plan_sha256': sha256_json(plan),
+                'workers': arguments.workers,
+                'elapsed_seconds': elapsed_seconds,
+                'engine': descriptor.model_dump(mode='json'),
+                'reference_action_sha256': sha256_json(cohort.reference_action),
+                'score': score.model_dump(mode='json'),
+                'interpretation': (
+                    'Transparent development-bank result inside committed synthetic simtrial '
+                    'worlds; not a real-trial result or an official benchmark score. This '
+                    'convenience runner uses temporary shard workspaces and is not resumable.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _build_clinical_cohort(
+    *,
+    episode: str,
+    profile: str,
+    engine_descriptor: EngineDescriptor,
+    replications_per_scenario: int,
+) -> ClinicalDevelopmentCohort:
+    if profile == 'large-development':
+        if episode == 'cove':
+            return build_cove_large_development_cohort(engine_descriptor=engine_descriptor)
+        if episode == 'hvtn702':
+            return build_hvtn702_large_development_cohort(engine_descriptor=engine_descriptor)
+    elif profile == 'smoke':
+        if episode == 'cove':
+            return build_cove_development_cohort(
+                engine_descriptor=engine_descriptor,
+                replications_per_scenario=replications_per_scenario,
+            )
+        if episode == 'hvtn702':
+            return build_hvtn702_development_cohort(
+                engine_descriptor=engine_descriptor,
+                replications_per_scenario=replications_per_scenario,
+            )
+    raise ValueError(f'unknown clinical episode/profile: {episode}/{profile}')
+
+
+def _positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError('value must be a positive integer')
+    return parsed
+
+
+def _worker_count(value: str) -> int:
+    parsed = _positive_int(value)
+    if parsed > 16:
+        raise argparse.ArgumentTypeError('workers cannot exceed 16')
+    return parsed
+
+
+def _cimmsim_open_set_show() -> int:
+    bundle = build_cimmsim_open_set_development_task()
+    print(
+        json.dumps(
+            {
+                'status': 'interface_only',
+                'task_spec': bundle.task_spec.model_dump(mode='json'),
+                'prompt': bundle.prompt.model_dump(mode='json'),
+                'interpretation': (
+                    'Open-set query backed by a frozen real protein artifact. C-ImmSim execution, '
+                    'labels, and rewards remain disabled.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_engine(image: str) -> tuple[SimtrialDesignAdapter, EngineDescriptor]:
+    adapter = SimtrialDesignAdapter(image=image)
+    availability = adapter.availability()
+    if not availability.available:
+        raise RuntimeError(availability.detail)
+    return adapter, adapter.descriptor()
+
+
+def _modelbench_tier(value: str) -> ModelBenchTier:
+    try:
+        return ModelBenchTier(value)
+    except ValueError as error:
+        raise ValueError(f'unsupported local ModelBench tier: {value}') from error
+
+
+def _modelbench_suite_show(arguments: argparse.Namespace) -> int:
+    _adapter, descriptor = _modelbench_engine(arguments.image)
+    generated = build_modelbench_suite(
+        _modelbench_tier(arguments.tier),
+        engine_descriptor=descriptor,
+    )
+    summary = summarize_modelbench_suite(generated)
+    if arguments.tier == 'conformance':
+        replication_budget: dict[str, int] = {
+            'null_boundary': 1,
+            'harm': 1,
+            'target': 1,
+            'robustness_per_scenario': 1,
+        }
+        replications_per_episode = 6
+        replications_per_scenario: int | None = 1
+    else:
+        replication_budget = {
+            kind.value: count for kind, count in MODELBENCH_DEVELOPMENT_REPLICATIONS_PER_SCENARIO_BY_BANK_KIND.items()
+        }
+        replication_budget['robustness_per_scenario'] = replication_budget.pop('robustness')
+        replications_per_episode = (
+            replication_budget['null_boundary']
+            + replication_budget['harm']
+            + replication_budget['target']
+            + 3 * replication_budget['robustness_per_scenario']
+        )
+        replications_per_scenario = None
+    episode_count = generated.manifest.episode_count
+    report = {
+        'status': 'pass',
+        'operation': 'modelbench_suite_show',
+        **summary,
+        'scenarios_per_episode': 6,
+        'replications_per_scenario': replications_per_scenario,
+        'replication_budget_by_bank_kind': replication_budget,
+        'replications_per_episode': replications_per_episode,
+        'total_committed_replications': episode_count * replications_per_episode,
+        'engine': descriptor.model_dump(mode='json'),
+        'interpretation': (
+            'A deterministic transparent local ModelBench suite. It can compare model-harness '
+            'systems during development but cannot mint a sealed leaderboard score.'
+        ),
+    }
+    if arguments.include_episodes:
+        report['episodes'] = [
+            {
+                'episode_id': entry.episode_id,
+                'generator_family_id': entry.generator_family_id,
+                'scientific_cluster_id': entry.scientific_cluster_id,
+                'public_package_sha256': entry.public_package_sha256,
+            }
+            for entry in generated.manifest.episodes
+        ]
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+def _modelbench_package(arguments: argparse.Namespace) -> int:
+    _adapter, descriptor = _modelbench_engine(arguments.image)
+    generated = build_modelbench_suite(
+        _modelbench_tier(arguments.tier),
+        engine_descriptor=descriptor,
+    )
+    spec = generated.spec_for_episode(arguments.episode)
+    episode = generated.build_episode(spec.episode_id, engine_descriptor=descriptor)
+    package = build_modelbench_public_package(episode.cohort)
+    output_directory = arguments.output_dir.expanduser().resolve()
+    write_modelbench_public_package(package, output_directory)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'modelbench_package',
+                'suite_id': generated.manifest.suite_id,
+                'suite_manifest_sha256': sha256_json(generated.manifest),
+                'episode_id': spec.episode_id,
+                'generator_family_id': spec.generator_family_id,
+                'historical_anchor': spec.anchor_id.value,
+                'world_motif': spec.world_motif.value,
+                'public_package_sha256': package.package_sha256,
+                'output_directory': str(output_directory),
+                'files': [item.filename for item in package.manifest.files],
+                'private_bank_written': False,
+                'reference_action_written': False,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_default_executable(harness: str) -> str:
+    return {
+        'codex': 'codex',
+        'claude-code': 'claude',
+        'cursor': 'cursor-agent',
+    }[harness]
+
+
+def _modelbench_harness(arguments: argparse.Namespace, executable: str):
+    if arguments.harness == 'codex':
+        return CodexCliAdapter(executable=executable)
+    if arguments.harness == 'claude-code':
+        return ClaudeCodeAdapter(executable=executable)
+    if arguments.harness == 'cursor':
+        return CursorAgentAdapter(executable=executable)
+    raise ValueError(f'unknown ModelBench harness: {arguments.harness}')
+
+
+def _modelbench_result_path(path: Path) -> Path:
+    """Make a result path absolute without dereferencing a final symlink."""
+
+    return path.expanduser().absolute()
+
+
+def _modelbench_result_store_for_run(path: Path, *, suite, system):
+    root = _modelbench_result_path(path)
+    if not root.exists() or (root.is_dir() and not root.is_symlink() and not any(root.iterdir())):
+        return initialize_modelbench_result_store(root, suite, system)
+    return open_modelbench_result_store(
+        root,
+        expected_suite=suite,
+        expected_system=system,
+    )
+
+
+def _modelbench_run(arguments: argparse.Namespace) -> int:
+    evaluator, descriptor = _modelbench_engine(arguments.image)
+    generated = build_modelbench_suite(
+        _modelbench_tier(arguments.tier),
+        engine_descriptor=descriptor,
+    )
+    spec = generated.spec_for_episode(arguments.episode)
+    episode = generated.build_episode(spec.episode_id, engine_descriptor=descriptor)
+    requested_executable = arguments.executable or _modelbench_default_executable(arguments.harness)
+    binary_identity = probe_harness_binary(requested_executable, cwd=Path.cwd())
+    if arguments.harness_version is not None and arguments.harness_version != binary_identity.reported_version:
+        raise ValueError(
+            'declared ModelBench harness version does not match the executable: '
+            f'{arguments.harness_version!r} != {binary_identity.reported_version!r}'
+        )
+    harness = _modelbench_harness(arguments, binary_identity.executable)
+    isolation_contract = None
+    isolation_executor = None
+    if arguments.isolation_contract is not None:
+        isolation_contract = DockerIsolationContract.model_validate_json(
+            arguments.isolation_contract.read_text(encoding='utf-8')
+        )
+        if len(arguments.worker_env) != len(set(arguments.worker_env)):
+            raise ValueError('isolated worker environment variable names must be unique')
+        missing_environment = sorted(name for name in arguments.worker_env if name not in os.environ)
+        if missing_environment:
+            raise ValueError(f'isolated worker environment variables are unset: {missing_environment}')
+        docker_executable = resolve_executable(arguments.docker_executable)
+        if docker_executable is None:
+            raise FileNotFoundError(f'Docker executable is unavailable: {arguments.docker_executable}')
+        isolation_executor = DockerIsolatedHarnessExecutor(
+            isolation_contract,
+            docker_executable=docker_executable,
+            worker_environment={name: os.environ[name] for name in arguments.worker_env},
+        )
+    elif arguments.worker_env:
+        raise ValueError('--worker-env requires --isolation-contract')
+    system = build_modelbench_system_spec(
+        system_id=arguments.system_id,
+        harness=harness.kind,
+        harness_version=binary_identity.reported_version,
+        executable=binary_identity.executable,
+        requested_model=arguments.model,
+        reasoning_effort=arguments.reasoning_effort,
+        maximum_turns=arguments.maximum_turns,
+        wall_timeout_seconds=arguments.timeout_seconds,
+        allowed_resolved_models=tuple(arguments.allow_resolved_model),
+        harness_executable_sha256=binary_identity.executable_sha256,
+        isolation_contract=isolation_contract,
+    )
+    result_store = None
+    if arguments.result_dir is not None:
+        result_store = _modelbench_result_store_for_run(
+            arguments.result_dir,
+            suite=generated.manifest,
+            system=system,
+        )
+        if spec.episode_id not in result_store.missing_episode_ids():
+            raise ValueError(f'ModelBench result store already contains episode: {spec.episode_id}')
+    result = run_local_modelbench_episode(
+        suite=generated,
+        episode=episode,
+        system=system,
+        harness=harness,
+        evaluator_adapter=evaluator,
+        workspace=arguments.workspace.expanduser().resolve(),
+        harness_executor=isolation_executor,
+        shard_size=arguments.shard_size,
+        maximum_workers=arguments.workers,
+    )
+    isolation_receipt = isolation_executor.last_receipt if isolation_executor is not None else None
+    if isolation_executor is not None and isolation_receipt is None:
+        raise RuntimeError('isolated ModelBench execution did not produce its controller receipt')
+    evaluation_record = result.to_evaluation_record()
+    if isolation_receipt is not None and evaluation_record.isolation_receipt != isolation_receipt:
+        raise RuntimeError('ModelBench evaluation record did not preserve its isolation receipt')
+    result_store_summary = None
+    result_directory = None
+    if result_store is not None:
+        result_store.append(evaluation_record)
+        result_store_summary = result_store.summary().model_dump(mode='json')
+        result_directory = str(result_store.root)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'modelbench_run_one',
+                'system': system.model_dump(mode='json'),
+                'receipt': result.receipt.model_dump(mode='json'),
+                'score': result.score.model_dump(mode='json') if result.score else None,
+                'evaluation_record': evaluation_record.model_dump(mode='json'),
+                'isolation_receipt': isolation_receipt.model_dump(mode='json')
+                if isolation_receipt is not None
+                else None,
+                'result_directory': result_directory,
+                'result_store_summary': result_store_summary,
+                'interpretation': (
+                    'One model-in-the-loop result on a transparent local simulator episode. '
+                    'Aggregate the complete suite by family and scientific anchor before comparing systems; '
+                    'this receipt is not an official sealed score.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_results_show(arguments: argparse.Namespace) -> int:
+    store = open_modelbench_result_store(_modelbench_result_path(arguments.result_dir))
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'modelbench_results_show',
+                'result_directory': str(store.root),
+                'summary': store.summary().model_dump(mode='json'),
+                'system': store.system.model_dump(mode='json'),
+                'interpretation': (
+                    'Validated local progress for one frozen suite/system pair. Missing episode IDs '
+                    'can be scheduled next; existing records are append-only.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_score(arguments: argparse.Namespace) -> int:
+    store = open_modelbench_result_store(_modelbench_result_path(arguments.result_dir))
+    score = store.aggregate(require_complete=arguments.require_complete)
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'modelbench_score',
+                'result_directory': str(store.root),
+                'summary': store.summary().model_dump(mode='json'),
+                'score': score.model_dump(mode='json'),
+                'interpretation': (
+                    'Transparent local suite score with frozen penalties for missing or failed '
+                    'episodes; it is not an official sealed leaderboard score.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_compare(arguments: argparse.Namespace) -> int:
+    reference = open_modelbench_result_store(_modelbench_result_path(arguments.reference_result_dir))
+    candidate = open_modelbench_result_store(_modelbench_result_path(arguments.candidate_result_dir))
+    reference_suite_sha256 = sha256_json(reference.suite)
+    candidate_suite_sha256 = sha256_json(candidate.suite)
+    if reference_suite_sha256 != candidate_suite_sha256:
+        raise ValueError('ModelBench paired comparison requires identical frozen suite manifests')
+    comparison = compare_modelbench_systems(
+        reference.suite,
+        reference.system,
+        reference.load_records(require_complete=arguments.require_complete),
+        candidate.system,
+        candidate.load_records(require_complete=arguments.require_complete),
+    )
+    print(
+        json.dumps(
+            {
+                'status': 'pass',
+                'operation': 'modelbench_compare',
+                'reference_result_directory': str(reference.root),
+                'candidate_result_directory': str(candidate.root),
+                'reference_summary': reference.summary().model_dump(mode='json'),
+                'candidate_summary': candidate.summary().model_dump(mode='json'),
+                'comparison': comparison.model_dump(mode='json'),
+                'interpretation': (
+                    'Candidate-minus-reference comparison with suite-shared scientific-cluster '
+                    'bootstrap draws; it is not an official sealed leaderboard comparison.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_release_blueprint() -> int:
+    blueprint = modelbench_release_blueprint()
+    print(
+        json.dumps(
+            {
+                'status': 'blueprint_only',
+                'blueprint': blueprint.model_dump(mode='json'),
+                'interpretation': (
+                    'Target scale and release gates only. No sealed episodes, secrets, or official '
+                    'score eligibility are fabricated by the local repository.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _modelbench_anchor_inventory(arguments: argparse.Namespace) -> int:
+    inventory = AnchorIntakeInventory.model_validate_json(arguments.inventory.read_text(encoding='utf-8'))
+    catalog = build_anchor_intake_catalog_from_inventory(arguments.snapshot_root, inventory)
+    report = catalog.model_dump(mode='json')
+    if not arguments.include_entries:
+        report.pop('entries')
+        report.pop('active_transparent_anchors')
+    print(
+        json.dumps(
+            {
+                'status': 'inventory_only',
+                'inventory_id': inventory.inventory_id,
+                'inventory_sha256': sha256_json(inventory),
+                'catalog_sha256': sha256_json(catalog),
+                'catalog': report,
+                'interpretation': (
+                    'Frozen candidate triage only. Even a normalized, pre-cutoff-witnessed record is an '
+                    'admission-review candidate; this command cannot mint a leaderboard anchor or score.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog='simreplay')
+    subparsers = parser.add_subparsers(dest='command', required=True)
+    subparsers.add_parser('doctor', help='inspect local simulation-engine capabilities')
+    simtrial = subparsers.add_parser('simtrial-smoke', help='run the pinned simtrial smoke scenario')
+    simtrial.add_argument('--scenario', type=Path, required=True)
+    simtrial.add_argument('--seed', type=int, default=20260713)
+    simtrial.add_argument('--image', default=DEFAULT_IMAGE)
+    cimmsim = subparsers.add_parser('cimmsim-parse', help='parse a C-ImmSim fixture bundle')
+    cimmsim.add_argument('--fixture-dir', type=Path, required=True)
+    clinical = subparsers.add_parser(
+        'clinical-design-smoke', help='run a transparent COVE or HVTN 702 clinical design cohort'
+    )
+    clinical.add_argument('--replications-per-scenario', type=_positive_int, default=4)
+    clinical.add_argument('--episode', choices=_CLINICAL_EPISODES, default='cove')
+    clinical.add_argument('--sharded', action='store_true')
+    clinical.add_argument(
+        '--shard-size',
+        '--replications-per-shard',
+        dest='shard_size',
+        type=_positive_int,
+        default=16,
+    )
+    clinical.add_argument('--workers', type=_worker_count, default=2)
+    clinical.add_argument('--image', default=DEFAULT_IMAGE)
+    clinical_plan = subparsers.add_parser(
+        'clinical-bank-plan',
+        aliases=['clinical-design-plan'],
+        help='inspect a deterministic clinical replication-bank shard plan without executing it',
+    )
+    clinical_plan.add_argument('--episode', choices=_CLINICAL_EPISODES, default='cove')
+    clinical_plan.add_argument('--profile', choices=_CLINICAL_PROFILES, default='smoke')
+    clinical_plan.add_argument(
+        '--shard-size',
+        '--replications-per-shard',
+        dest='shard_size',
+        type=_positive_int,
+        default=128,
+    )
+    clinical_plan.add_argument('--image', default=DEFAULT_IMAGE)
+    clinical_run = subparsers.add_parser(
+        'clinical-bank-run',
+        help='execute and score a complete transparent clinical bank in deterministic shards',
+    )
+    clinical_run.add_argument('--episode', choices=_CLINICAL_EPISODES, default='cove')
+    clinical_run.add_argument('--profile', choices=_CLINICAL_PROFILES, default='large-development')
+    clinical_run.add_argument('--replications-per-scenario', type=_positive_int, default=4)
+    clinical_run.add_argument(
+        '--shard-size',
+        '--replications-per-shard',
+        dest='shard_size',
+        type=_positive_int,
+        default=128,
+    )
+    clinical_run.add_argument('--workers', type=_worker_count, default=4)
+    clinical_run.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_show = subparsers.add_parser(
+        'modelbench-suite-show',
+        help='build and inspect a deterministic local ModelBench V0 suite manifest',
+    )
+    modelbench_show.add_argument('--tier', choices=_MODELBENCH_LOCAL_TIERS, default='development')
+    modelbench_show.add_argument(
+        '--include-episodes',
+        action='store_true',
+        help='include the deterministic episode IDs and family/cluster bindings for scheduling',
+    )
+    modelbench_show.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_package = subparsers.add_parser(
+        'modelbench-package',
+        help='materialize one secret-free ModelBench public model workspace',
+    )
+    modelbench_package.add_argument('--tier', choices=_MODELBENCH_LOCAL_TIERS, default='development')
+    modelbench_package.add_argument('--episode', required=True)
+    modelbench_package.add_argument('--output-dir', type=Path, required=True)
+    modelbench_package.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_run = subparsers.add_parser(
+        'modelbench-run',
+        help='run one local model-harness system through one ModelBench episode',
+    )
+    modelbench_run.add_argument('--tier', choices=_MODELBENCH_LOCAL_TIERS, default='development')
+    modelbench_run.add_argument('--episode', required=True)
+    modelbench_run.add_argument('--harness', choices=_MODELBENCH_HARNESSES, required=True)
+    modelbench_run.add_argument('--model', required=True)
+    modelbench_run.add_argument('--system-id', required=True)
+    modelbench_run.add_argument(
+        '--harness-version',
+        help='optional expected full --version output; the executable is always measured directly',
+    )
+    modelbench_run.add_argument('--executable')
+    modelbench_run.add_argument(
+        '--isolation-contract',
+        type=Path,
+        help='run the harness in the frozen Docker filesystem/egress boundary described by this JSON contract',
+    )
+    modelbench_run.add_argument(
+        '--docker-executable',
+        default='docker',
+        help='Docker CLI used only when --isolation-contract is supplied',
+    )
+    modelbench_run.add_argument(
+        '--worker-env',
+        action='append',
+        default=[],
+        help='explicit environment variable name to pass into the isolated worker; may be repeated',
+    )
+    modelbench_run.add_argument('--reasoning-effort')
+    modelbench_run.add_argument(
+        '--allow-resolved-model',
+        action='append',
+        default=[],
+        help='predeclare an immutable model ID that an intentional provider alias may resolve to',
+    )
+    modelbench_run.add_argument('--maximum-turns', type=_positive_int, default=32)
+    modelbench_run.add_argument('--timeout-seconds', type=_positive_int, default=900)
+    modelbench_run.add_argument('--workspace', type=Path, required=True)
+    modelbench_run.add_argument(
+        '--result-dir',
+        type=Path,
+        help='append the typed evaluation record to a frozen local suite/system result store',
+    )
+    modelbench_run.add_argument('--shard-size', type=_positive_int, default=128)
+    modelbench_run.add_argument('--workers', type=_worker_count, default=4)
+    modelbench_run.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_results = subparsers.add_parser(
+        'modelbench-results-show',
+        help='show validated progress and missing episodes for one local result store',
+    )
+    modelbench_results.add_argument('--result-dir', type=Path, required=True)
+    modelbench_score = subparsers.add_parser(
+        'modelbench-score',
+        help='aggregate one local result store under its frozen suite contract',
+    )
+    modelbench_score.add_argument('--result-dir', type=Path, required=True)
+    modelbench_score.add_argument(
+        '--require-complete',
+        action='store_true',
+        help='reject aggregation until every frozen suite episode has a record',
+    )
+    modelbench_compare = subparsers.add_parser(
+        'modelbench-compare',
+        help='compute a paired candidate-minus-reference comparison for two local result stores',
+    )
+    modelbench_compare.add_argument('--reference-result-dir', type=Path, required=True)
+    modelbench_compare.add_argument('--candidate-result-dir', type=Path, required=True)
+    modelbench_compare.add_argument(
+        '--require-complete',
+        action='store_true',
+        help='reject comparison until both result stores contain every suite episode',
+    )
+    subparsers.add_parser(
+        'modelbench-release-blueprint',
+        help='show the non-minting 1000-episode leaderboard and 250-episode reserve gates',
+    )
+    anchor_inventory = subparsers.add_parser(
+        'modelbench-anchor-inventory',
+        help='verify frozen CT.gov candidate bytes and report non-minting anchor-intake states',
+    )
+    anchor_inventory.add_argument('--inventory', type=Path, required=True)
+    anchor_inventory.add_argument('--snapshot-root', type=Path, required=True)
+    anchor_inventory.add_argument('--include-entries', action='store_true')
+    subparsers.add_parser('cimmsim-open-set-show', help='show the unscored open-set C-ImmSim development query')
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = build_parser().parse_args(argv)
+    if arguments.command == 'doctor':
+        return _doctor()
+    if arguments.command == 'simtrial-smoke':
+        return _simtrial_smoke(arguments)
+    if arguments.command == 'cimmsim-parse':
+        return _cimmsim_parse(arguments)
+    if arguments.command == 'clinical-design-smoke':
+        return _clinical_design_smoke(arguments)
+    if arguments.command in {'clinical-bank-plan', 'clinical-design-plan'}:
+        return _clinical_bank_plan(arguments)
+    if arguments.command == 'clinical-bank-run':
+        return _clinical_bank_run(arguments)
+    if arguments.command == 'modelbench-suite-show':
+        return _modelbench_suite_show(arguments)
+    if arguments.command == 'modelbench-package':
+        return _modelbench_package(arguments)
+    if arguments.command == 'modelbench-run':
+        return _modelbench_run(arguments)
+    if arguments.command == 'modelbench-results-show':
+        return _modelbench_results_show(arguments)
+    if arguments.command == 'modelbench-score':
+        return _modelbench_score(arguments)
+    if arguments.command == 'modelbench-compare':
+        return _modelbench_compare(arguments)
+    if arguments.command == 'modelbench-release-blueprint':
+        return _modelbench_release_blueprint()
+    if arguments.command == 'modelbench-anchor-inventory':
+        return _modelbench_anchor_inventory(arguments)
+    if arguments.command == 'cimmsim-open-set-show':
+        return _cimmsim_open_set_show()
+    raise AssertionError(f'unhandled command: {arguments.command}')

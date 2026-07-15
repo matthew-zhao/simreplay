@@ -1,0 +1,11 @@
+Parker_B_scale_epitope_find
+
+----------------------------------
+Antigen sequence (file: /synthetic/NOT_ENGINE_OUTPUT.FSA_1_001)
+----------------------------------
+
+ACDEFGHIKLMN
+000111000000
+Epitopes of protein 0 ------------
+1] pos=3 len=3 EFG
+

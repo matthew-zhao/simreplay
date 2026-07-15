@@ -1,0 +1,1 @@
+tests/fixtures/cimmsim_synthetic_parser/*.out whitespace=-blank-at-eof
