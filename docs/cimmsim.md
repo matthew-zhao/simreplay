@@ -26,8 +26,10 @@ binary, scrape the service in CI, or claim that a local C-ImmSim engine ran.
 - Fail-closed labels: `unverified_remote_report`, `simulator_output`,
   `biological_ground_truth: false`, and `reward_eligible: false`.
 - An open-set task schema using a frozen, hash-checked
-  [UniProt P0DTC2 FASTA](https://rest.uniprot.org/uniprotkb/P0DTC2.fasta). The model sees the full
-  artifact and may nominate arbitrary residue intervals with B-cell, MHC-I/CD8, or MHC-II/CD4
+  [UniProt P0DTC2 FASTA](https://rest.uniprot.org/uniprotkb/P0DTC2.fasta), distributed under
+  CC BY 4.0 in both the source tree and wheel. The complete verified amino-acid sequence is embedded
+  directly in the model-visible observation, so the task does not depend on a repository-relative
+  path. The model may nominate arbitrary residue intervals with B-cell, MHC-I/CD8, or MHC-II/CD4
   response forecasts; the prompt contains no prefiltered candidate list.
 
 The current parser rejects any manifest claiming `recorded_remote_capture`, even if it supplies a

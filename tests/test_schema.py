@@ -147,6 +147,10 @@ def test_mutated_request_payload_is_rejected_before_execution() -> None:
         configuration_sha256=sha256_json(configuration),
         seed=42,
     )
-    request.scenario['nested']['hazard_ratio'] = 0.4
+    bound_scenario = request.scenario
+    assert isinstance(bound_scenario, dict)
+    nested_scenario = bound_scenario['nested']
+    assert isinstance(nested_scenario, dict)
+    nested_scenario['hazard_ratio'] = 0.4
     with pytest.raises(ValueError, match='scenario hash'):
         request.validate_integrity()

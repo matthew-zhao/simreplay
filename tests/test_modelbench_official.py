@@ -280,11 +280,13 @@ def test_current_development_suite_reports_machine_readable_ineligibility() -> N
     assert {
         ModelBenchOfficialBlockerCode.LEADERBOARD_NOT_SEALED,
         ModelBenchOfficialBlockerCode.LEADERBOARD_TOO_SMALL,
-        ModelBenchOfficialBlockerCode.LEADERBOARD_TOO_FEW_CLUSTERS,
         ModelBenchOfficialBlockerCode.RESERVE_MISSING,
         ModelBenchOfficialBlockerCode.ADMITTED_ANCHOR_EVIDENCE_MISSING,
         ModelBenchOfficialBlockerCode.ATTESTATION_MISSING,
     }.issubset(report.blocker_codes)
+    # Fifty retrospective development IDs satisfy only the manifest's numeric
+    # cluster shape. They do not substitute for admitted prospective evidence.
+    assert ModelBenchOfficialBlockerCode.LEADERBOARD_TOO_FEW_CLUSTERS not in report.blocker_codes
 
     payload = report.model_dump(exclude_computed_fields=True)
     payload['official_score_eligible'] = True

@@ -1,4 +1,4 @@
-"""Local model-in-the-loop execution for transparent ModelBench V0 tiers."""
+"""Local model-in-the-loop execution for transparent ModelBench V1 tiers."""
 
 from __future__ import annotations
 
@@ -87,6 +87,7 @@ class ModelBenchEpisodeRun:
 
         return ModelBenchEvaluationRecord(
             receipt=self.receipt,
+            clinical_action=self.action,
             clinical_score=self.score,
             isolation_receipt=self.isolation_receipt,
         )

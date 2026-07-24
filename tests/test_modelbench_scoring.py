@@ -9,10 +9,13 @@ from pydantic import ValidationError
 from simreplay.canonical import sha256_json
 from simreplay.clinical_design_schema import (
     BankKind,
+    ClinicalAnalysisLook,
     ClinicalBankPurpose,
     ClinicalCertificationStatus,
+    ClinicalDesignAction,
     ClinicalDesignScore,
     ClinicalMonteCarloInterval,
+    ClinicalOCForecasts,
     ClinicalResourceEfficiencyMetrics,
 )
 from simreplay.modelbench_schema import (
@@ -111,6 +114,27 @@ def _system(**updates: object) -> ModelBenchSystemSpec:
     return ModelBenchSystemSpec.model_validate(values)
 
 
+def _clinical_action(suite: ModelBenchSuiteManifest, episode_index: int) -> ClinicalDesignAction:
+    entry = suite.episodes[episode_index]
+    return ClinicalDesignAction(
+        episode_id=entry.episode_id,
+        manifest_sha256=entry.clinical_manifest_sha256,
+        observation_sha256=_hash(55_000 + episode_index),
+        maximum_enrollment=1_000,
+        administrative_duration=24.0,
+        final_target_events=100,
+        analyses=[ClinicalAnalysisLook(event_count=100, efficacy_z=1.96)],
+        forecasts=ClinicalOCForecasts(
+            type1_error=0.025,
+            false_advancement_under_harm=0.01,
+            target_power=0.9,
+            robust_power=0.8,
+            expected_enrollment_under_target=900.0,
+            expected_duration_under_target=18.0,
+        ),
+    )
+
+
 def _clinical_score(
     suite: ModelBenchSuiteManifest,
     episode_index: int,
@@ -184,6 +208,7 @@ def _receipt(
     status: ModelBenchRunStatus = ModelBenchRunStatus.SUCCESS,
     reward: float = 0.6,
     run_id: str | None = None,
+    action: ClinicalDesignAction | None = None,
 ) -> ModelBenchRunReceipt:
     entry = suite.episodes[episode_index]
     score = _clinical_score(suite, episode_index, reward) if status == ModelBenchRunStatus.SUCCESS else None
@@ -209,7 +234,7 @@ def _receipt(
         'stdout_sha256': _hash(60_001 + episode_index * 10),
         'stderr_sha256': _hash(60_002 + episode_index * 10),
         'raw_submission_sha256': _hash(60_003 + episode_index * 10),
-        'validated_action_sha256': _hash(60_004 + episode_index * 10),
+        'validated_action_sha256': sha256_json(action) if action is not None else None,
         'score_sha256': (sha256_json(score) if score is not None else None),
         'applied_reward': reward,
     }
@@ -243,6 +268,11 @@ def _record(
     reward: float = 0.6,
     run_id: str | None = None,
 ) -> ModelBenchEvaluationRecord:
+    action = (
+        _clinical_action(suite, episode_index)
+        if status in {ModelBenchRunStatus.SUCCESS, ModelBenchRunStatus.EVALUATOR_FAILED}
+        else None
+    )
     receipt = _receipt(
         suite,
         system,
@@ -250,9 +280,11 @@ def _record(
         status=status,
         reward=reward,
         run_id=run_id,
+        action=action,
     )
     return ModelBenchEvaluationRecord(
         receipt=receipt,
+        clinical_action=action,
         clinical_score=(
             _clinical_score(suite, episode_index, reward) if status == ModelBenchRunStatus.SUCCESS else None
         ),
@@ -373,20 +405,38 @@ def test_evaluation_record_rejects_scalar_hash_and_private_bank_substitution() -
     suite = _suite()
     system = _system()
     record = _record(suite, system, 0, reward=0.6)
+    assert record.clinical_action is not None
     assert record.clinical_score is not None
+
+    forged_action = record.clinical_action.model_copy(update={'maximum_enrollment': 2_000})
+    with pytest.raises(ValidationError, match='action hash'):
+        ModelBenchEvaluationRecord(
+            receipt=record.receipt,
+            clinical_action=forged_action,
+            clinical_score=record.clinical_score,
+        )
 
     forged_reward_receipt = record.receipt.model_copy(update={'applied_reward': 0.7})
     with pytest.raises(ValidationError, match='applied reward'):
-        ModelBenchEvaluationRecord(receipt=forged_reward_receipt, clinical_score=record.clinical_score)
+        ModelBenchEvaluationRecord(
+            receipt=forged_reward_receipt,
+            clinical_action=record.clinical_action,
+            clinical_score=record.clinical_score,
+        )
 
     forged_score = record.clinical_score.model_copy(update={'reward': 0.7})
     with pytest.raises(ValidationError, match='clinical reward does not match'):
-        ModelBenchEvaluationRecord(receipt=record.receipt, clinical_score=forged_score)
+        ModelBenchEvaluationRecord(
+            receipt=record.receipt,
+            clinical_action=record.clinical_action,
+            clinical_score=forged_score,
+        )
 
     forged_bank_score = record.clinical_score.model_copy(update={'private_bank_commitment_sha256': _hash(99_998)})
     forged_bank_receipt = record.receipt.model_copy(update={'score_sha256': sha256_json(forged_bank_score)})
     forged_bank_record = ModelBenchEvaluationRecord(
         receipt=forged_bank_receipt,
+        clinical_action=record.clinical_action,
         clinical_score=forged_bank_score,
     )
     with pytest.raises(ValueError, match='private-bank commitment'):

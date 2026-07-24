@@ -9,3 +9,8 @@ __pycache__/
 build/
 dist/
 runs/
+.modelbench-public/
+.modelbench-runs/
+.modelbench-results/
+.modelbench-controller/
+modelbench-controller/

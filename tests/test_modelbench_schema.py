@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta, timezone
+from typing import Literal, cast
 
 import pytest
 from pydantic import ValidationError
@@ -87,7 +88,7 @@ def _manifest(
         aggregation=aggregation,
         aggregation_contract_sha256=sha256_json(aggregation),
         release_commitment=release,
-        official_score_eligible=official,
+        official_score_eligible=cast(Literal[False], official),
     )
 
 

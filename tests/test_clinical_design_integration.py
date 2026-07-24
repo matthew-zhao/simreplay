@@ -40,7 +40,9 @@ def test_cove_clinical_design_runs_real_simtrial_bank(tmp_path) -> None:
     assert execution.run_receipt.actual_engine_executed is True
     assert execution.canonical_output_json is not None
     output = ClinicalDesignEngineOutput.model_validate_json(execution.canonical_output_json)
-    assert len(output.outcomes) == len(cohort.bundle.private_bank.replications)
+    private_bank = cohort.bundle.private_bank
+    assert private_bank is not None
+    assert len(output.outcomes) == len(private_bank.replications)
     score = ClinicalDesignEvaluator(cohort.bundle).score(cohort.reference_action, output)
     assert score.bank_purpose.value == 'smoke_only'
     assert score.official_score_eligible is False

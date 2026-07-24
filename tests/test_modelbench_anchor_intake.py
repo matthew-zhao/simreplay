@@ -281,8 +281,8 @@ def test_thirty_unnormalized_candidates_do_not_become_release_anchors() -> None:
 
     assert catalog.candidate_count == 30
     assert catalog.curator_review_required_count == 30
-    assert catalog.transparent_development_anchor_count == 8
-    assert catalog.transparent_development_shortfall == 22
+    assert catalog.transparent_development_anchor_count == 50
+    assert catalog.transparent_development_shortfall == 0
     assert catalog.normalized_admission_candidate_count == 0
     assert catalog.release_admission_ready_shortfall == 30
     assert catalog.admitted_release_anchor_count == 0
@@ -330,7 +330,7 @@ def test_anchor_inventory_cli_reports_counts_without_exposing_entries_by_default
     report = json.loads(capsys.readouterr().out)
     assert report['status'] == 'inventory_only'
     assert report['catalog']['candidate_count'] == 1
-    assert report['catalog']['transparent_development_anchor_count'] == 8
+    assert report['catalog']['transparent_development_anchor_count'] == 50
     assert report['catalog']['release_admission_ready_shortfall'] == 30
     assert 'entries' not in report['catalog']
     assert report['catalog']['official_minting_enabled'] is False

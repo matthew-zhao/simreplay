@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -16,6 +17,7 @@ from simreplay.clinical_design_schema import (
     ClinicalReplicationOutcome,
     ClinicalStopReason,
 )
+from simreplay.clinical_sharding import ClinicalShardPlan
 from simreplay.modelbench_harness import HarnessKind
 from simreplay.modelbench_results import initialize_modelbench_result_store
 from simreplay.modelbench_schema import (
@@ -316,8 +318,7 @@ def test_clinical_design_smoke_runs_selected_hvtn_episode_in_shards(
     )
 
     report = json.loads(capsys.readouterr().out)
-    sharded = calls['sharded']
-    assert isinstance(sharded, dict)
+    sharded = cast(dict[str, object], calls['sharded'])
     assert report['episode'] == 'hvtn702'
     assert report['episode_id'] == 'clinical-hvtn702-cox-surrogate-dev-001'
     assert report['replication_count'] == 32
@@ -327,7 +328,7 @@ def test_clinical_design_smoke_runs_selected_hvtn_episode_in_shards(
     assert report['workers'] == 3
     assert report['shard_plan_sha256']
     assert sharded['maximum_workers'] == 3
-    assert sharded['plan'].maximum_replications_per_shard == 7
+    assert cast(ClinicalShardPlan, sharded['plan']).maximum_replications_per_shard == 7
     assert calls['score_output'] is aggregate
 
 
@@ -384,8 +385,7 @@ def test_clinical_bank_run_executes_complete_selected_profile(
     )
 
     report = json.loads(capsys.readouterr().out)
-    sharded = calls['sharded']
-    assert isinstance(sharded, dict)
+    sharded = cast(dict[str, object], calls['sharded'])
     assert report['operation'] == 'run_sharded_bank'
     assert report['episode'] == 'hvtn702'
     assert report['profile'] == 'smoke'

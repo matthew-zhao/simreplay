@@ -1,4 +1,4 @@
-"""Deterministic suite aggregation and paired comparison for ModelBench V0."""
+"""Deterministic suite aggregation and paired comparison for ModelBench V1."""
 
 from __future__ import annotations
 

@@ -1,34 +1,90 @@
-# ModelBench historical-anchor intake
+# ModelBench V1 historical-anchor intake
 
-ModelBench V0 has **eight transparent development anchors**, not eight hundred independent trials.
-The 200 development episodes are the factorial expansion
+ModelBench V1 has **50 transparent retrospective development anchors**:
+
+- 8 manually normalized anchors retained from V0; and
+- 42 provisional registry-scale anchors backed by a committed normalized catalog and hashes of
+  separately retained full ClinicalTrials.gov API-v2 responses.
+
+The development suite remains exactly 200 episodes:
 
 ```text
-8 anchors x 5 simulator motifs x 5 disclosed calibration variants = 200 episodes
+50 anchors x 4 balanced motif/calibration assignments per anchor = 200 episodes
 ```
 
-The motif and calibration variants improve stress coverage, but they share one scientific lineage
-inside each anchor. Suite scoring therefore treats the effective historical cluster count as eight.
+Each motif and calibration appears exactly 40 times. Every development episode is its own generator
+family, and suite scoring macro-averages the 50 anchor IDs. That aggregation unit is not a claim that
+the 50 trials are independent clinical estimates: related platforms, pathogens, sponsors, and
+development programs still require lineage adjudication before any sealed release.
 
-## Why the first catalog stopped at eight
+## Why V0 stopped at eight
 
 The V0 anchors were manually authored in `modelbench_clinical.py`. Each one has a reviewed trial
 identity, source hash and field locators, a planning cutoff, eleven normalized design inputs, a
-provenance label for each transformation, and explicit simulator limitations. The current catalog
-contains 41 tracked provenance entries: 19 are `direct_anchor`, 9 are retrospective moment matches,
-and 13 are V0 simulator surrogates. All eight source records are conservatively marked retrospective,
-and the exact registry bytes are not vendored in the repository.
+provenance label for each transformation, and explicit simulator limitations. The eight-entry V0
+catalog contains 41 tracked provenance entries: 19 are `direct_anchor`, 9 are retrospective moment
+matches, and 13 are V0 simulator surrogates. All eight source records are conservatively marked
+retrospective, and the exact registry bytes for those legacy entries are not vendored in the repository.
 
 Before this intake layer, SimReplay had no ClinicalTrials.gov discovery adapter and no state between
 “an NCT ID looks interesting” and “a hand-written active anchor.” VaxReplay's ImmPort/ClinicalTrials.gov
 feasibility inventory can identify linkable studies and supported pre-results history, but it does
 not provide the event target, effect assumptions, incidence/hazard, dropout, accrual, follow-up,
 simulator transformation, or independent reviews that a ModelBench clinical anchor needs. Counting
-those records as anchors would only turn a literature-search result into an inflated scientific
-sample size.
+those raw records as admitted release anchors would only turn a literature-search result into an
+inflated scientific sample size. V1 instead labels their deterministic transformations as
+`registry_scale_surrogate` and uses them only for transparent development coverage.
 
-Eight is enough to exercise the development plumbing. It is not enough for an official leaderboard:
-the release blueprint requires at least 30 distinct scientific anchors.
+Eight was enough to exercise the development plumbing. It was not enough for broad stress coverage
+or useful anchor-cluster uncertainty estimates.
+
+## What the 42 new anchors are—and are not
+
+The V1 registry bank was captured from the authoritative ClinicalTrials.gov API v2 on
+2026-07-15 UTC. The public repository distributes a contact-free normalized catalog for 42 distinct
+NCT records. It binds each source URL, original response byte length and SHA-256, retrieval
+timestamp, registry processing date, study identity, dates, enrollment, and one clinical-disease
+primary endpoint. The selected records span 28 condition/endpoint labels and 24 vaccine platform
+labels.
+
+The exact 42-entry inventory and endpoint locators are machine-readable in
+`src/simreplay/data/modelbench_v1_registry/catalog.json`. Raw API responses are deliberately not
+committed or packaged: they contain unnecessary professional contact and site-location data, and
+ClinicalTrials.gov discourages redistributing stale static copies. An operator who has reviewed the
+source terms may keep the hash-bound responses in a non-repository cache and verify them with
+`verify_registry_scale_anchor_snapshot_directory`.
+
+The mechanical inclusion checks require a randomized, parallel, preventive interventional study,
+at least two registry arms, at least one biological intervention, enrollment between 500 and
+100,000, a clinical-disease primary outcome, and a primary-completion date no later than capture.
+Forty records are completed and two are active-not-recruiting with primary follow-up complete. This
+is **provisional development curation**, not an independent clinical/statistical review.
+
+For these 42 anchors, only registry identity, enrollment, dates, intervention class, and the selected
+endpoint come from the frozen record. The current registry enrollment count is used as a
+retrospective planning-scale match; accrual and administrative duration are also transparent
+retrospective transformations. Follow-up, incidence, dropout, effect assumptions, event target, and
+power are deterministic simulator surrogates. The source dossier says so field by field. Published
+trial results never become simulator labels. When CT.gov supplies only `YYYY` or `YYYY-MM`, the
+adapter retains that source string and uses the first day of the period for deterministic date
+arithmetic; it does not claim the synthetic day was reported by the registry.
+
+The refresh command is intentionally separate from normal test execution. It requires an explicit
+terms acknowledgement, refuses to place the raw cache inside the repository, and refuses to
+overwrite either output unless `--replace` is explicit:
+
+```bash
+.venv/bin/python scripts/refresh_modelbench_v1_registry_anchors.py \
+  --raw-cache-root /absolute/private/path/modelbench-v1-ctgov \
+  --accept-clinicaltrials-gov-terms \
+  --replace
+```
+
+A refresh writes only the contact-free catalog to the public source tree. Raw responses remain in
+the operator-controlled cache and must not be committed or used for marketing. When `--replace`
+is used, the prior cache is atomically moved to the backup path reported by the command; the script
+does not recursively delete it. A refresh changes source commitments and must be reviewed as a
+dataset change; it cannot improve the historical leakage tier of an existing trial.
 
 ## Intake states
 
@@ -113,7 +169,9 @@ records, 30 NCT aliases for related protocols, or 30 simulator variants. A usefu
 also predeclare pathogen, platform, endpoint, age, geography, and effect-structure coverage and
 adjudicate related trials under one scientific cluster where their evidence is not independent.
 
-With no new inventory, the current transparent development count is 8 and its numerical shortfall
-to 30 is 22. The stricter Tier A release-ready count is currently 0, because the eight post hoc V0
-sources do not carry pre-cutoff external witness bindings. Feeding 30 unnormalized candidates into
-the inventory does not change either admitted count.
+The current transparent development count is 50, so its numerical shortfall to 30 is zero. That is
+not the release-ready number. The stricter Tier A release-ready count remains 0: all 50 sources are
+retrospective, and none carries a pre-cutoff external witness binding. The 42 current normalized
+records cannot retroactively prove what ClinicalTrials.gov showed at their historical planning
+cutoffs.
+Feeding more unnormalized records into the inventory does not change the admitted Tier A count.

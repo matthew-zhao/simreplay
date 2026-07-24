@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use SimReplay in research, please cite the software and the exact benchmark release."
+title: "SimReplay: simulator-backed evaluation for vaccine R&D decisions"
+type: software
+authors:
+  - family-names: Zhao
+    given-names: Matthew
+version: 0.1.0
+repository-code: "https://github.com/matthew-zhao/simreplay"
+url: "https://github.com/matthew-zhao/simreplay"
+abstract: >-
+  SimReplay provides simulator-backed environments and evaluation contracts for structured
+  vaccine clinical-trial-design decisions. Version 0.1 is a transparent research preview and
+  does not produce official, clinical, or regulatory scores.
+keywords:
+  - artificial intelligence
+  - benchmark
+  - clinical trials
+  - simulation
+  - vaccine development
+license: "Apache-2.0"

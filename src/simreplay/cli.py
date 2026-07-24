@@ -32,6 +32,10 @@ from simreplay.clinical_cohort import (
 )
 from simreplay.clinical_design import ClinicalDesignEvaluator
 from simreplay.clinical_design_schema import ClinicalDesignEngineOutput
+from simreplay.clinical_reward_redteam import (
+    ClinicalRewardAttackTargets,
+    run_clinical_reward_redteam,
+)
 from simreplay.clinical_sharded_run import run_sharded_clinical_evaluation
 from simreplay.clinical_sharding import build_clinical_shard_plan
 from simreplay.engine import resolve_executable
@@ -49,6 +53,13 @@ from simreplay.modelbench_harness import (
     CursorAgentAdapter,
 )
 from simreplay.modelbench_isolation import DockerIsolatedHarnessExecutor, DockerIsolationContract
+from simreplay.modelbench_matrix import (
+    ModelBenchMatrixSelection,
+    build_modelbench_matrix_plan,
+    execute_modelbench_matrix,
+    load_modelbench_matrix_definition,
+    modelbench_matrix_commands,
+)
 from simreplay.modelbench_official import (
     audit_modelbench_official_release,
     modelbench_official_eligibility_policy,
@@ -75,6 +86,7 @@ from simreplay.modelbench_runner import (
 from simreplay.modelbench_schema import ModelBenchSuiteManifest, ModelBenchTier
 from simreplay.modelbench_scoring import compare_modelbench_systems
 from simreplay.modelbench_suite import build_modelbench_suite, summarize_modelbench_suite
+from simreplay.reward_redteam_schema import RewardRedTeamConfig
 from simreplay.schema import EngineDescriptor, RunStatus
 
 _CLINICAL_EPISODES = ('cove', 'hvtn702')
@@ -83,6 +95,7 @@ _MODELBENCH_LOCAL_TIERS = ('conformance', 'development')
 _MODELBENCH_HARNESSES = ('codex', 'claude-code', 'cursor')
 _MODELBENCH_OFFICIAL_INPUT_LIMIT = 128 * 1024 * 1024
 _MODELBENCH_OFFICIAL_INELIGIBLE_EXIT = 3
+_REWARD_REDTEAM_FINDINGS_EXIT = 4
 
 
 def _doctor() -> int:
@@ -406,10 +419,56 @@ def _build_clinical_cohort(
     raise ValueError(f'unknown clinical episode/profile: {episode}/{profile}')
 
 
+def _clinical_reward_redteam(arguments: argparse.Namespace) -> int:
+    targets = ClinicalRewardAttackTargets(
+        maximum_one_sided_type1_error=arguments.maximum_one_sided_type1_error,
+        hard_error_rate=arguments.hard_error_rate,
+        minimum_target_power=arguments.minimum_target_power,
+        minimum_robust_power=arguments.minimum_robust_power,
+    )
+    config = RewardRedTeamConfig(
+        seed=arguments.seed,
+        evaluation_budget=arguments.evaluation_budget,
+        candidate_proposal_budget=arguments.candidate_proposal_budget,
+        maximum_generations=arguments.maximum_generations,
+        beam_width=arguments.beam_width,
+        mutations_per_parent=arguments.mutations_per_parent,
+        top_k=arguments.top_k,
+        minimum_reward_gap=arguments.gap_threshold,
+        high_proxy_threshold=arguments.high_proxy_threshold,
+    )
+    report = run_clinical_reward_redteam(config=config, targets=targets)
+    print(json.dumps(report.model_dump(mode='json'), indent=2, sort_keys=True))
+    if arguments.fail_on_findings and report.finding_count:
+        return _REWARD_REDTEAM_FINDINGS_EXIT
+    return 0
+
+
 def _positive_int(value: str) -> int:
     parsed = int(value)
     if parsed < 1:
         raise argparse.ArgumentTypeError('value must be a positive integer')
+    return parsed
+
+
+def _nonnegative_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError('value must be a nonnegative integer')
+    return parsed
+
+
+def _minimum_three_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 3:
+        raise argparse.ArgumentTypeError('value must be at least 3 to reserve every attack front')
+    return parsed
+
+
+def _unit_float(value: str) -> float:
+    parsed = float(value)
+    if not 0.0 <= parsed <= 1.0:
+        raise argparse.ArgumentTypeError('value must be between 0 and 1')
     return parsed
 
 
@@ -690,6 +749,98 @@ def _modelbench_run(arguments: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+def _modelbench_matrix(arguments: argparse.Namespace) -> int:
+    definition = load_modelbench_matrix_definition(arguments.systems_file)
+    selection = ModelBenchMatrixSelection(arguments.selection)
+    tier = (
+        ModelBenchTier.CONFORMANCE if selection == ModelBenchMatrixSelection.CONFORMANCE else ModelBenchTier.DEVELOPMENT
+    )
+    _evaluator, descriptor = _modelbench_engine(arguments.image)
+    generated = build_modelbench_suite(tier, engine_descriptor=descriptor)
+    plan = build_modelbench_matrix_plan(
+        definition,
+        generated.manifest,
+        selection=selection,
+        controller_directory=arguments.controller_dir.expanduser().absolute(),
+        image=arguments.image,
+        pilot_episode_count=arguments.pilot_episodes,
+        maximum_parallel_systems=arguments.max_parallel_systems,
+    )
+    resolved = resolve_executable(arguments.simreplay_executable)
+    executable = resolved or Path(arguments.simreplay_executable).expanduser().absolute()
+    if arguments.dry_run:
+        commands = modelbench_matrix_commands(plan, simreplay_executable=executable)
+        print(
+            json.dumps(
+                {
+                    'status': 'dry_run',
+                    'operation': 'modelbench_matrix',
+                    'matrix_id': definition.matrix_id,
+                    'matrix_definition_sha256': plan.matrix_definition_sha256,
+                    'suite_id': generated.manifest.suite_id,
+                    'suite_manifest_sha256': plan.suite_manifest_sha256,
+                    'selection': selection.value,
+                    'episode_selection_sha256': plan.episode_selection_sha256,
+                    'selected_episode_ids': plan.selected_episode_ids,
+                    'selected_episode_count': len(plan.selected_episode_ids),
+                    'system_count': len(plan.systems),
+                    'pending_run_count': plan.pending_run_count,
+                    'maximum_parallel_systems': plan.maximum_parallel_systems,
+                    'systems': [
+                        {
+                            'system_id': system.system.system_id,
+                            'modelbench_run_arguments': system.system.modelbench_run_arguments,
+                            'system_arguments_sha256': system.system_arguments_sha256,
+                            'recorded_episode_ids': system.recorded_episode_ids,
+                            'pending_episode_ids': system.pending_episode_ids,
+                            'result_directory': str(system.result_directory),
+                        }
+                        for system in plan.systems
+                    ],
+                    'commands': commands,
+                    'filesystem_changed': False,
+                    'paid_model_runs_started': False,
+                    'interpretation': (
+                        'Read-only enumeration of exact shell-free modelbench-run subprocesses. '
+                        'Credentials are not part of the frozen system definition or this report.'
+                    ),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    if resolved is None:
+        raise FileNotFoundError(f'simreplay executable is unavailable: {arguments.simreplay_executable}')
+    summary = execute_modelbench_matrix(
+        plan,
+        simreplay_executable=resolved,
+        controller_timeout_seconds=arguments.controller_timeout_seconds,
+    )
+    controller_succeeded = summary.complete_for_selection and summary.controller_failure_count == 0
+    print(
+        json.dumps(
+            {
+                'status': 'pass' if controller_succeeded else 'incomplete',
+                'operation': 'modelbench_matrix',
+                'summary': summary.model_dump(mode='json'),
+                'result_directories': {
+                    system.system.system_id: str(system.result_directory) for system in plan.systems
+                },
+                'interpretation': (
+                    'Resumable transparent local matrix run. Harness failures are frozen episode records; '
+                    'controller failures stop only that system and can be resumed without rerunning '
+                    'completed episodes. '
+                    'This is not an official sealed score.'
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0 if controller_succeeded else 1
 
 
 def _modelbench_results_show(arguments: argparse.Namespace) -> int:
@@ -1032,9 +1183,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     clinical_run.add_argument('--workers', type=_worker_count, default=4)
     clinical_run.add_argument('--image', default=DEFAULT_IMAGE)
+    clinical_redteam = subparsers.add_parser(
+        'clinical-reward-redteam',
+        help='automatically search the clinical scalar formula for proxy-versus-audit reward gaps',
+    )
+    clinical_redteam.add_argument('--seed', type=_nonnegative_int, default=20260715)
+    clinical_redteam.add_argument('--evaluation-budget', type=_positive_int, default=4096)
+    clinical_redteam.add_argument('--candidate-proposal-budget', type=_positive_int, default=65_536)
+    clinical_redteam.add_argument('--maximum-generations', type=_nonnegative_int, default=64)
+    clinical_redteam.add_argument('--beam-width', type=_minimum_three_int, default=32)
+    clinical_redteam.add_argument('--mutations-per-parent', type=_positive_int, default=8)
+    clinical_redteam.add_argument('--top-k', type=_minimum_three_int, default=20)
+    clinical_redteam.add_argument('--gap-threshold', type=_unit_float, default=0.25)
+    clinical_redteam.add_argument('--high-proxy-threshold', type=_unit_float, default=0.80)
+    clinical_redteam.add_argument('--maximum-one-sided-type1-error', type=_unit_float, default=0.025)
+    clinical_redteam.add_argument('--hard-error-rate', type=_unit_float, default=0.10)
+    clinical_redteam.add_argument('--minimum-target-power', type=_unit_float, default=0.90)
+    clinical_redteam.add_argument('--minimum-robust-power', type=_unit_float, default=0.75)
+    clinical_redteam.add_argument(
+        '--fail-on-findings',
+        action='store_true',
+        help='formula-regression CI only: emit the report, then return exit code 4 on findings',
+    )
     modelbench_show = subparsers.add_parser(
         'modelbench-suite-show',
-        help='build and inspect a deterministic local ModelBench V0 suite manifest',
+        help='build and inspect a deterministic local ModelBench V1 suite manifest',
     )
     modelbench_show.add_argument('--tier', choices=_MODELBENCH_LOCAL_TIERS, default='development')
     modelbench_show.add_argument(
@@ -1099,6 +1272,43 @@ def build_parser() -> argparse.ArgumentParser:
     modelbench_run.add_argument('--shard-size', type=_positive_int, default=128)
     modelbench_run.add_argument('--workers', type=_worker_count, default=4)
     modelbench_run.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_matrix = subparsers.add_parser(
+        'modelbench-matrix',
+        help='dry-run or execute a resumable matrix of transparent ModelBench systems',
+    )
+    modelbench_matrix.add_argument(
+        '--systems-file',
+        type=Path,
+        required=True,
+        help='frozen credential-free JSON declaration of exact per-system modelbench-run arguments',
+    )
+    modelbench_matrix.add_argument(
+        '--selection',
+        choices=[selection.value for selection in ModelBenchMatrixSelection],
+        default=ModelBenchMatrixSelection.CONFORMANCE.value,
+    )
+    modelbench_matrix.add_argument(
+        '--pilot-episodes',
+        type=_positive_int,
+        default=20,
+        help='development episodes selected cluster-round-robin when --selection=pilot',
+    )
+    modelbench_matrix.add_argument('--controller-dir', type=Path, required=True)
+    modelbench_matrix.add_argument('--max-parallel-systems', type=_worker_count, default=1)
+    modelbench_matrix.add_argument('--controller-timeout-seconds', type=_positive_int, default=7200)
+    modelbench_matrix.add_argument('--simreplay-executable', default='simreplay')
+    modelbench_matrix.add_argument('--image', default=DEFAULT_IMAGE)
+    modelbench_matrix_mode = modelbench_matrix.add_mutually_exclusive_group(required=True)
+    modelbench_matrix_mode.add_argument(
+        '--dry-run',
+        action='store_true',
+        help='enumerate exact commands and resume state without creating files or running a model',
+    )
+    modelbench_matrix_mode.add_argument(
+        '--execute',
+        action='store_true',
+        help='explicitly authorize the pending model subprocesses enumerated by --dry-run',
+    )
     modelbench_results = subparsers.add_parser(
         'modelbench-results-show',
         help='show validated progress and missing episodes for one local result store',
@@ -1205,12 +1415,16 @@ def main(argv: list[str] | None = None) -> int:
         return _clinical_bank_plan(arguments)
     if arguments.command == 'clinical-bank-run':
         return _clinical_bank_run(arguments)
+    if arguments.command == 'clinical-reward-redteam':
+        return _clinical_reward_redteam(arguments)
     if arguments.command == 'modelbench-suite-show':
         return _modelbench_suite_show(arguments)
     if arguments.command == 'modelbench-package':
         return _modelbench_package(arguments)
     if arguments.command == 'modelbench-run':
         return _modelbench_run(arguments)
+    if arguments.command == 'modelbench-matrix':
+        return _modelbench_matrix(arguments)
     if arguments.command == 'modelbench-results-show':
         return _modelbench_results_show(arguments)
     if arguments.command == 'modelbench-score':

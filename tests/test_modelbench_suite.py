@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import copy
 from collections import Counter
+from collections.abc import Mapping
 from datetime import timedelta
+from typing import TypeGuard
 
 import pytest
 
@@ -25,6 +27,10 @@ def _descriptor():
     return development_simtrial_design_descriptor('0' * 64)
 
 
+def _is_object_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
+    return isinstance(value, Mapping) and all(isinstance(key, str) for key in value)
+
+
 def test_conformance_suite_has_exactly_five_single_episode_families() -> None:
     generated = build_modelbench_conformance_suite(engine_descriptor=_descriptor())
     manifest = generated.manifest
@@ -44,32 +50,43 @@ def test_development_suite_is_deterministic_and_commits_200_unique_packages() ->
 
     assert sha256_json(first.manifest) == sha256_json(second.manifest)
     assert manifest.episode_count == 200
-    assert manifest.generator_family_count == 40
-    assert manifest.scientific_cluster_count == 8
-    assert set(family_counts.values()) == {5}
-    assert len({entry.generator_family_fingerprint_sha256 for entry in manifest.episodes}) == 40
+    assert manifest.generator_family_count == 200
+    assert manifest.scientific_cluster_count == 50
+    assert set(family_counts.values()) == {1}
+    assert len({entry.generator_family_fingerprint_sha256 for entry in manifest.episodes}) == 200
     assert len({entry.clinical_manifest_sha256 for entry in manifest.episodes}) == 200
     assert len({entry.public_package_sha256 for entry in manifest.episodes}) == 200
     assert len({entry.private_evaluation_commitment_sha256 for entry in manifest.episodes}) == 200
     assert sum(entry.weight for entry in manifest.episodes) == pytest.approx(1.0)
 
     summary = summarize_modelbench_suite(first)
-    assert summary['historical_anchor_count'] == 8
-    assert summary['scientific_cluster_count'] == 8
+    assert summary['historical_anchor_count'] == 50
+    assert summary['scientific_cluster_count'] == 50
+    assert summary['historical_anchors_by_normalization_level'] == {
+        'manually_normalized': 8,
+        'registry_scale_surrogate': 42,
+    }
     episodes_by_anchor = summary['episodes_by_anchor']
     episodes_by_motif = summary['episodes_by_world_motif']
+    episodes_by_calibration = summary['episodes_by_calibration_variant']
     assert isinstance(episodes_by_anchor, dict)
     assert isinstance(episodes_by_motif, dict)
-    assert set(episodes_by_anchor.values()) == {25}
+    assert isinstance(episodes_by_calibration, dict)
+    assert set(episodes_by_anchor.values()) == {4}
     assert set(episodes_by_motif.values()) == {40}
-    assert summary['maximum_episodes_per_family'] == 5
+    assert episodes_by_calibration == {str(variant): 40 for variant in range(5)}
+    assert summary['maximum_episodes_per_family'] == 1
 
 
 def test_reviewed_family_fingerprint_ignores_labels_variants_and_rng_membership() -> None:
     descriptor = _descriptor()
     generated = build_modelbench_development_suite(engine_descriptor=_descriptor())
-    first_family = generated.episode_specs[:5]
-    next_family = generated.episode_specs[5]
+    first = generated.episode_specs[0]
+    first_family = tuple(
+        first.model_copy(update={'episode_id': f'family-member-{variant}', 'calibration_variant': variant})
+        for variant in range(5)
+    )
+    next_family = generated.episode_specs[1]
 
     assert (
         len({modelbench_generator_family_fingerprint(spec, engine_descriptor=descriptor) for spec in first_family}) == 1
@@ -110,8 +127,12 @@ def test_reviewed_family_fingerprint_binds_complete_anchor_lineage() -> None:
     )
 
     assert lineage['historical_anchor'] == anchor.model_dump(mode='json')
-    assert lineage['historical_anchor']['source']['artifact_sha256'] == anchor.source.artifact_sha256
-    assert lineage['historical_anchor']['surrogate_limitations'] == list(anchor.surrogate_limitations)
+    historical_anchor = lineage['historical_anchor']
+    assert _is_object_mapping(historical_anchor)
+    source = historical_anchor['source']
+    assert _is_object_mapping(source)
+    assert source['artifact_sha256'] == anchor.source.artifact_sha256
+    assert historical_anchor['surrogate_limitations'] == list(anchor.surrogate_limitations)
 
     anchor_mutations = (
         {'title': f'{anchor.title} revised'},
@@ -160,13 +181,19 @@ def test_reviewed_family_fingerprint_binds_grid_generator_reward_and_engine(
     original = modelbench_generator_family_fingerprint(spec, engine_descriptor=descriptor)
     lineage = modelbench_generator_family_lineage_descriptor(spec, engine_descriptor=descriptor)
 
-    assert lineage['schema_version'] == 'simreplay.modelbench-generator-family-fingerprint.v0.2'
-    assert lineage['calibration_grid']['variants'] == tuple(
-        variant.model_dump(mode='json') for variant in CALIBRATION_VARIANTS
-    )
-    assert lineage['clinical_reward']['reward_version'] == 'simreplay.clinical-design-reward.v0.2'
+    assert lineage['schema_version'] == 'simreplay.modelbench-generator-family-fingerprint.v1.0'
+    calibration_grid = lineage['calibration_grid']
+    assert _is_object_mapping(calibration_grid)
+    assert calibration_grid['variants'] == tuple(variant.model_dump(mode='json') for variant in CALIBRATION_VARIANTS)
+    clinical_reward = lineage['clinical_reward']
+    assert _is_object_mapping(clinical_reward)
+    assert clinical_reward['reward_version'] == 'simreplay.clinical-design-reward.v0.2'
     assert lineage['engine_descriptor'] == descriptor.model_dump(mode='json')
-    assert lineage['generator_implementation']['bound_runtime_constants']['harm_hazard_ratio'] == 1.15
+    generator_implementation = lineage['generator_implementation']
+    assert _is_object_mapping(generator_implementation)
+    bound_runtime_constants = generator_implementation['bound_runtime_constants']
+    assert _is_object_mapping(bound_runtime_constants)
+    assert bound_runtime_constants['harm_hazard_ratio'] == 1.15
 
     variants = list(CALIBRATION_VARIANTS)
     variants[0] = variants[0].model_copy(update={'control_hazard_multiplier': 1.01})

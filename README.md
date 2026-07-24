@@ -1,5 +1,9 @@
 # SimReplay
 
+> **Research preview:** SimReplay is transparent development infrastructure. It has zero
+> official-score-eligible tasks and is not for clinical or regulatory decision-making. See the
+> [benchmark card](BENCHMARK_CARD.md).
+
 SimReplay is a simulator-backed benchmark and reinforcement-learning environment for vaccine R&D
 decisions. It is deliberately separate from VaxReplay:
 
@@ -34,31 +38,36 @@ reported as a simulator run.
   6,500 HVTN 702 replications in 51 shards at the default 128-replication shard size.
 - One-sided Monte Carlo uncertainty bounds, conservative rewards, and tri-state statistical
   certification. Tiny smoke banks remain permanently ineligible for certification.
+- A deterministic, budget-bounded reward red-team engine with content-hash deduplication and
+  separate proxy-shadow and high-reward-constraint attack fronts. Its first clinical formula
+  adapter reproducibly exposes point-reward versus conservative-reward gaps; formula findings are
+  explicitly marked as not proving reachability by a valid submitted trial design.
 - A strict C-ImmSim output parser with synthetic grammar fixtures plus a human-operated external
   capture/receipt boundary. No C-ImmSim execution is claimed, and captured reports are never
   reward-eligible; a real adapter remains gated on a licensed executable or explicit permission.
-- An unscored, open-set C-ImmSim task interface backed by a content-addressed UniProt spike FASTA.
-  A model nominates arbitrary residue intervals and forecasts response channels; no candidate menu
-  is supplied.
+- An unscored, 50-task open-set C-ImmSim interface bank backed by a content-addressed UniProt spike
+  FASTA. A model nominates arbitrary residue intervals and forecasts response channels; no candidate
+  menu is supplied. These are interface-stress variants, not 50 independent biological claims.
 - Engine-neutral episode, observation, action, private-world commitment, deterministic seed, reward,
   and one-shot environment contracts.
 - A conformance-only synthetic portfolio task that tests visible-information and clairvoyant
   baselines without presenting its output as vaccine biology.
-- ModelBench V0: a model-in-the-loop clinical-design benchmark with shell-free Codex, Claude Code,
+- ModelBench V1: a model-in-the-loop clinical-design benchmark with shell-free Codex, Claude Code,
   and Cursor adapters; exactly 5 conformance episodes and 200 transparent development episodes
-  built from 8 historical vaccine-trial anchors, 5 structural motifs, and 5 public calibrations,
+  built from 50 retrospective vaccine-trial anchors, 5 structural motifs, and 5 public calibrations,
   with 54,400 bank-kind-budgeted development replications. The primary comparison is harness plus
   model, with a separate fixed-runner model-only contract. Scores macro-average historical-anchor
   clusters after family aggregation and use anchor-cluster uncertainty rather than pretending all
-  40 families are independent.
+  200 families are independent.
   Reward V0.2 weights resource use equally across null, harm, target, and robustness bank kinds.
   Append-only, suite-and-system-bound local result stores support resume, complete-suite scoring,
   and paired system comparison; five transparent deterministic baselines probe reward behavior
   without reading private banks. The planned sealed release is at least 1,000 episodes across at
   least 30 scientific anchors plus a disjoint 250-episode reserve; neither sealed set exists yet,
   and all local ModelBench scores are non-official.
-  See [the anchor-intake contract](docs/modelbench_anchor_intake.md) for frozen ClinicalTrials.gov
-  screening, pre-cutoff source witnessing, normalization gates, and honest shortfall accounting.
+  See [the anchor-intake contract](docs/modelbench_anchor_intake.md) for the contact-free
+  ClinicalTrials.gov catalog, pre-cutoff source witnessing, normalization gates, and honest
+  shortfall accounting.
 - An optional OS-enforced ModelBench worker path with read-only Docker filesystem mounts, an
   isolated no-gateway network, an exact-host TLS CONNECT broker, and persisted isolation receipts.
   External snapshot witnesses independently re-fetch prospective source checkpoints and require a
@@ -85,8 +94,8 @@ same private bank are not counted as additional tasks.
 | Track | Implemented tasks | Breakdown | Current scoring status |
 | --- | ---: | --- | --- |
 | `simtrial` | **207** | 2 standalone transparent clinical-design episodes (COVE and HVTN 702), 5 ModelBench conformance episodes, and 200 ModelBench development episodes | All are runnable; conformance is plumbing-only, and every score remains non-official |
-| C-ImmSim | **1** | 1 open-set antigen/epitope nomination and immune-response forecasting task | Interface-only and unscored because verified simulator labels are unavailable |
-| **Total** | **208** | 202 substantive development episodes plus 5 conformance episodes and 1 unscored interface task | **0 official-score-eligible tasks** |
+| C-ImmSim | **50** | 50 open-set antigen/epitope nomination and immune-response forecasting interface-stress tasks | Interface-only and unscored because verified simulator labels are unavailable |
+| **Total** | **257** | 202 substantive clinical-development episodes, 5 conformance episodes, and 50 unscored interface-stress tasks | **0 official-score-eligible tasks** |
 
 The 7,000-replication COVE bank and 6,500-replication HVTN 702 bank are higher-precision versions
 of the same two standalone tasks, not 13,500 separate tasks. Likewise, the planned 1,000-episode
@@ -151,6 +160,7 @@ simreplay clinical-bank-run \
   --profile large-development \
   --shard-size 128 \
   --workers 16
+simreplay clinical-reward-redteam --evaluation-budget 128
 simreplay cimmsim-open-set-show
 simreplay modelbench-suite-show --tier conformance
 simreplay modelbench-suite-show --tier development
@@ -164,7 +174,12 @@ parser-only synthetic C-ImmSim fixture, and a conformance-only reward/environmen
 
 See [the architecture](docs/architecture.md), [clinical-design V0](docs/clinical_design_v0.md),
 [clinical sharding](docs/clinical_sharding.md), [simtrial scope](docs/simtrial.md),
-[ModelBench V0](docs/modelbench_v0.md),
+[automatic reward-function red teaming](docs/reward_redteam.md),
+[ModelBench V1](docs/modelbench_v1.md),
+[the benchmark card](BENCHMARK_CARD.md),
+[licensing and the commercial boundary](LICENSING.md),
+[the two-system research-preview study](docs/research_preview_study.md),
+[the solo design-partner pilot](docs/design_partner_pilot.md),
 [ModelBench worker isolation](docs/modelbench_isolation.md),
 [external snapshot witnesses](docs/snapshot_witnesses.md),
 [C-ImmSim status](docs/cimmsim.md),

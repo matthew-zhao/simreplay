@@ -1,4 +1,4 @@
-"""Transparent, public-information-only baselines for ModelBench V0.
+"""Transparent, public-information-only baselines for ModelBench V1.
 
 These policies are construct-validity probes, not benchmark answers.  Policy
 entry points deliberately reject a bundle that still carries a private world

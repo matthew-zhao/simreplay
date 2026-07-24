@@ -25,27 +25,31 @@ def _descriptor():
     return development_simtrial_design_descriptor('0' * 64)
 
 
-def test_development_catalog_has_200_parameterized_episodes_in_40_families() -> None:
+def test_development_catalog_has_200_balanced_episodes_across_50_anchors() -> None:
     specs = build_modelbench_development_specs()
     family_counts = Counter(spec.generator_family_id for spec in specs)
 
     assert len(specs) == 200
     assert len({spec.episode_id for spec in specs}) == 200
-    assert len(family_counts) == 40
-    assert set(family_counts.values()) == {5}
-    assert Counter(spec.anchor_id for spec in specs) == {anchor: 25 for anchor in ClinicalAnchorId}
+    assert len(family_counts) == 200
+    assert set(family_counts.values()) == {1}
+    assert Counter(spec.anchor_id for spec in specs) == {anchor: 4 for anchor in ClinicalAnchorId}
     assert Counter(spec.world_motif for spec in specs) == {motif: 40 for motif in ClinicalWorldMotif}
-    assert {spec.calibration_variant for spec in specs} == set(range(5))
+    assert Counter(spec.calibration_variant for spec in specs) == {variant: 40 for variant in range(5)}
 
 
 def test_anchor_catalog_is_diverse_and_explicit_about_surrogate_parameters() -> None:
     anchors = historical_anchor_catalog()
 
-    assert len(anchors) == 8
-    assert len({anchor.registry_id for anchor in anchors.values()}) == 8
-    assert len({anchor.vaccine_platform for anchor in anchors.values()}) >= 3
-    assert min(anchor.planned_enrollment for anchor in anchors.values()) == 3_500
-    assert max(anchor.planned_enrollment for anchor in anchors.values()) == 44_000
+    assert len(anchors) == 50
+    assert len({anchor.registry_id for anchor in anchors.values()}) == 50
+    assert len({anchor.vaccine_platform for anchor in anchors.values()}) >= 20
+    assert Counter(anchor.normalization_level for anchor in anchors.values()) == {
+        'manually_normalized': 8,
+        'registry_scale_surrogate': 42,
+    }
+    assert min(anchor.planned_enrollment for anchor in anchors.values()) >= 500
+    assert max(anchor.planned_enrollment for anchor in anchors.values()) == 84_496
     assert min(anchor.control_hazard_per_year for anchor in anchors.values()) == pytest.approx(0.004)
     assert max(anchor.control_hazard_per_year for anchor in anchors.values()) == pytest.approx(0.08)
     for anchor in anchors.values():
@@ -55,6 +59,7 @@ def test_anchor_catalog_is_diverse_and_explicit_about_surrogate_parameters() -> 
             'direct_anchor',
             'retrospective_moment_match',
             'v0_surrogate',
+            'simulator_surrogate',
         }
         assert anchor.surrogate_limitations
 
@@ -70,10 +75,15 @@ def test_anchor_catalog_is_diverse_and_explicit_about_surrogate_parameters() -> 
 
 
 def test_calibration_variants_change_visible_planning_problems_not_only_seeds() -> None:
+    base = next(spec for spec in build_modelbench_development_specs() if spec.anchor_id == ClinicalAnchorId.COVE)
     specs = [
-        spec
-        for spec in build_modelbench_development_specs()
-        if spec.anchor_id == ClinicalAnchorId.COVE and spec.world_motif == ClinicalWorldMotif.PROPORTIONAL
+        base.model_copy(
+            update={
+                'episode_id': f'calibration-test-{variant}',
+                'calibration_variant': variant,
+            }
+        )
+        for variant in range(len(CALIBRATION_VARIANTS))
     ]
     episodes = [
         build_modelbench_clinical_episode(
@@ -100,11 +110,7 @@ def test_calibration_variants_change_visible_planning_problems_not_only_seeds() 
 
 @pytest.mark.parametrize('motif', list(ClinicalWorldMotif))
 def test_each_world_motif_changes_hidden_scenario_structure(motif: ClinicalWorldMotif) -> None:
-    spec = next(
-        spec
-        for spec in build_modelbench_development_specs()
-        if spec.anchor_id == ClinicalAnchorId.COVE and spec.world_motif == motif and spec.calibration_variant == 0
-    )
+    spec = next(spec for spec in build_modelbench_development_specs() if spec.world_motif == motif)
     episode = build_modelbench_clinical_episode(
         spec,
         engine_descriptor=_descriptor(),
@@ -156,10 +162,17 @@ def test_effect_mode_disclosure_exactly_matches_the_scored_motif(
 
 
 def test_harm_world_is_genuinely_harmful_and_distinct_from_the_null_for_every_anchor() -> None:
+    by_anchor = {spec.anchor_id: spec for spec in build_modelbench_development_specs()}
     specs = [
-        spec
-        for spec in build_modelbench_development_specs()
-        if spec.world_motif == ClinicalWorldMotif.PROPORTIONAL and spec.calibration_variant == 0
+        by_anchor[anchor].model_copy(
+            update={
+                'episode_id': f'harm-check-{anchor.value}',
+                'generator_family_id': f'harm-check-family-{anchor.value}',
+                'world_motif': ClinicalWorldMotif.PROPORTIONAL,
+                'calibration_variant': 0,
+            }
+        )
+        for anchor in ClinicalAnchorId
     ]
     assert {spec.anchor_id for spec in specs} == set(ClinicalAnchorId)
 

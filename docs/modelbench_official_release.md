@@ -118,8 +118,8 @@ The repository now contains release-readiness machinery, not an official leaderb
 As of this implementation:
 
 - There are **zero prospectively captured Tier-A anchors** admitted under the witness policy. The
-  eight current historical anchors are useful development fixtures but cannot be retroactively
-  made pre-cutoff captures.
+  50 current historical anchors—8 manually normalized and 42 provisional registry-scale
+  surrogates—are useful development fixtures but cannot be retroactively made pre-cutoff captures.
 - No sealed 1,000-episode leaderboard or disjoint 250-episode reserve has been generated and
   accepted.
 - No production official evaluator/scorer, authenticated submission path, credential-holding

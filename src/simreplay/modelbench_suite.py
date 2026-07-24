@@ -1,4 +1,4 @@
-"""Deterministic construction of local ModelBench V0 suite manifests."""
+"""Deterministic construction of local ModelBench V1 suite manifests."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ from simreplay.modelbench_schema import (
 )
 from simreplay.schema import EngineDescriptor
 
-MODELBENCH_SUITE_VERSION = '0.2.0'
-MODELBENCH_GENERATOR_FAMILY_FINGERPRINT_VERSION = 'simreplay.modelbench-generator-family-fingerprint.v0.2'
+MODELBENCH_SUITE_VERSION = '1.0.0'
+MODELBENCH_GENERATOR_FAMILY_FINGERPRINT_VERSION = 'simreplay.modelbench-generator-family-fingerprint.v1.0'
 MODELBENCH_GENERATOR_IMPLEMENTATION_CONTRACT_VERSION = (
     'simreplay.modelbench-clinical-generator-implementation-contract.v0.1'
 )
@@ -219,7 +219,7 @@ def modelbench_generator_family_lineage_descriptor(
             'reward_version': reward_contract['reward_version'],
             'contract_sha256': sha256_json(reward_contract),
         },
-        # Engine and adapter changes can alter generated trajectories, so V0
+        # Engine and adapter changes can alter generated trajectories, so V1
         # conservatively treats the complete provenance descriptor as lineage.
         'engine_descriptor': engine_descriptor.model_dump(mode='json'),
         'family_membership_rule': (
@@ -305,7 +305,7 @@ def build_modelbench_suite(
         )
     aggregation = ModelBenchAggregationContract()
     manifest = ModelBenchSuiteManifest(
-        suite_id=f'simreplay-modelbench-{tier.value}-v0',
+        suite_id=f'simreplay-modelbench-{tier.value}-v1',
         suite_version=MODELBENCH_SUITE_VERSION,
         tier=tier,
         episode_count=episode_count,
@@ -348,6 +348,12 @@ def build_modelbench_development_suite(
 def summarize_modelbench_suite(suite: GeneratedModelBenchSuite) -> dict[str, object]:
     anchors = Counter(spec.anchor_id.value for spec in suite.episode_specs)
     motifs = Counter(spec.world_motif.value for spec in suite.episode_specs)
+    calibrations = Counter(spec.calibration_variant for spec in suite.episode_specs)
+    catalog = historical_anchor_catalog()
+    # Count distinct anchors, not the four tasks contributed by each anchor.
+    normalization_levels = Counter(
+        catalog[anchor_id].normalization_level for anchor_id in {spec.anchor_id for spec in suite.episode_specs}
+    )
     manifest = suite.manifest
     return {
         'suite_id': manifest.suite_id,
@@ -358,8 +364,10 @@ def summarize_modelbench_suite(suite: GeneratedModelBenchSuite) -> dict[str, obj
         'generator_family_count': manifest.generator_family_count,
         'scientific_cluster_count': manifest.scientific_cluster_count,
         'historical_anchor_count': len(anchors),
+        'historical_anchors_by_normalization_level': dict(sorted(normalization_levels.items())),
         'episodes_by_anchor': dict(sorted(anchors.items())),
         'episodes_by_world_motif': dict(sorted(motifs.items())),
+        'episodes_by_calibration_variant': {str(variant): count for variant, count in sorted(calibrations.items())},
         'maximum_episodes_per_family': max(Counter(entry.generator_family_id for entry in manifest.episodes).values()),
         'action_contract_sha256': manifest.action_contract_sha256,
         'reward_contract_sha256': manifest.reward_contract_sha256,

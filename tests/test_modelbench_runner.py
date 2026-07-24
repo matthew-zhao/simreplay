@@ -149,6 +149,7 @@ def test_scripted_model_runs_through_validation_simulator_and_reward(tmp_path: P
     assert result.action == episode.cohort.reference_action
     assert result.score is not None
     record = result.to_evaluation_record()
+    assert record.clinical_action == result.action
     assert record.clinical_score == result.score
     record.validate_against(suite.manifest, _system())
     assert result.receipt.official_score_eligible is False
