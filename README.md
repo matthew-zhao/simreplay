@@ -39,9 +39,10 @@ reported as a simulator run.
 - One-sided Monte Carlo uncertainty bounds, conservative rewards, and tri-state statistical
   certification. Tiny smoke banks remain permanently ineligible for certification.
 - A deterministic, budget-bounded reward red-team engine with content-hash deduplication and
-  separate proxy-shadow and high-reward-constraint attack fronts. Its first clinical formula
-  adapter reproducibly exposes point-reward versus conservative-reward gaps; formula findings are
-  explicitly marked as not proving reachability by a valid submitted trial design.
+  separate proxy-shadow and high-reward-constraint attack fronts. The formula adapter probes the
+  mathematical surface; the action adapter mutates complete submitted trial designs and recomputes
+  each one through the shared frozen-bank evaluator. Full action transcripts remain controller
+  private, with a redacted local receipt and cumulative query-ledger contract for QA.
 - A strict C-ImmSim output parser with synthetic grammar fixtures plus a human-operated external
   capture/receipt boundary. No C-ImmSim execution is claimed, and captured reports are never
   reward-eligible; a real adapter remains gated on a licensed executable or explicit permission.
@@ -161,6 +162,11 @@ simreplay clinical-bank-run \
   --shard-size 128 \
   --workers 16
 simreplay clinical-reward-redteam --evaluation-budget 128
+simreplay clinical-action-redteam \
+  --result-dir "$PWD/.modelbench-results/example" \
+  --episode-id mb-conf-cove-proportional \
+  --run-id example-action-attack-001 \
+  --controller-dir "$PWD/.action-redteam-example"
 simreplay cimmsim-open-set-show
 simreplay modelbench-suite-show --tier conformance
 simreplay modelbench-suite-show --tier development

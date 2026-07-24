@@ -100,6 +100,8 @@ def validate_clinical_action(bundle: ClinicalDesignBundle, action: ClinicalDesig
     final_events = bounds.final_target_events
     if not final_events.minimum <= action.final_target_events <= final_events.maximum:
         raise ValueError('final event target is outside public design bounds')
+    if action.final_target_events % final_events.multiple_of:
+        raise ValueError('final event target violates its required multiple')
     if action.final_target_events > action.maximum_enrollment:
         raise ValueError('final event target cannot exceed proposed enrollment')
     if len(action.analyses) - 1 > bounds.maximum_interim_looks:

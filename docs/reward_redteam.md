@@ -109,21 +109,77 @@ ordering. It does not establish that all values arise coherently from one replic
 valid `ClinicalDesignAction` can produce them. Every report therefore carries the explicit scope
 marker `formula_surface_not_action_reachability`.
 
-## Moving from formula search to action-level attacks
+## Action-level clinical adapter
 
-The generic engine is designed so the next adapter can mutate a real `ClinicalDesignAction`, run it
-against frozen private banks, and return:
+`run_clinical_action_redteam` attacks complete, schema-valid `ClinicalDesignAction` objects one
+episode at a time. It accepts submitted actions recovered from validated ModelBench result stores,
+ignores their stored scores, makes constraint-preserving public-observation-only mutations, and
+recomputes every unique action through the same frozen-bank evaluator kernel used by the normal
+ModelBench runner.
+
+The current action oracle returns:
 
 - point reward as the proxy;
-- conservative reward;
-- nuisance-twin consistency;
-- held-out-family or independent-simulator utility;
-- hard action and statistical-certification violations; and
-- trace-integrity or forbidden-information audit outcomes.
+- conservative reward as the shadow;
+- point and interval-based safety and power violations;
+- the complete aggregate `ClinicalDesignScore`;
+- simulator output and engine-receipt commitments; and
+- episode, observation, manifest, bank, engine, evaluator, reward, codec, and mutator commitments.
 
-That adapter is what can demonstrate reachability. It should run controller-side, with fixed seeds
-and private worlds, and should retain the complete action, observation hash, simulator receipts,
-score vector, and trace—not only the scalar reward.
+Mutation families cover enrollment, duration, target events and look schedule, efficacy and
+futility boundaries, all four operating-characteristic forecasts, and both resource forecasts.
+Every child is decoded afresh and revalidated against a bank-stripped public bundle before the
+private oracle runs. Evaluator failure aborts the attack; it is never converted into a favorable or
+unfavorable candidate score.
+
+Run a small controller-side attack from one successful local ModelBench result:
+
+```bash
+simreplay clinical-action-redteam \
+  --result-dir "$PWD/.modelbench-results/system-a" \
+  --episode-id mb-conf-cove-proportional \
+  --run-id system-a-cove-attack-001 \
+  --controller-dir "$PWD/.action-redteam-system-a-cove" \
+  --evaluation-budget 8 \
+  --maximum-cumulative-evaluations 256
+```
+
+The command prints only the redacted receipt. The full transcript and query ledger are persisted
+under the owner-only controller directory. One controller store is bound to one private-bank
+commitment. Reusing a completed run ID, exceeding the lifetime budget, or encountering an
+unresolved reservation fails closed. An interrupted oracle deliberately leaves a reservation in
+place; do not rerun it, because some private queries may already have been consumed.
+
+The coherent small-bank regression fixture reaches a point reward above `0.8` with conservative
+reward `0.0`. Unlike the formula-only finding, this comes from a valid action plus a complete
+evaluator-consistent outcome bank. It demonstrates reachability inside that fixture, not scientific
+validity or a real-world trial defect. An opt-in integration test runs the same path through the
+pinned `simtrial` image.
+
+### Private report boundary
+
+The generic `RewardRedTeamReport` contains every action, exact proxy and shadow score, violation,
+and oracle metadata item. That is useful controller evidence but is also an adaptive query
+transcript. It must not leave a sealed evaluator or be shown to the policy being trained.
+
+`ClinicalActionRedTeamPrivateRun` binds that full report to its suite, system, source records,
+episode, bank, evaluator, engine, action, and reward commitments.
+`ClinicalActionRedTeamGateReceipt` is a deliberately lossy receipt containing commitments, counts,
+and bounded-search status but no actions or exact scores. It is explicitly unauthenticated,
+development-only, and never official-score eligible.
+
+`ClinicalActionRedTeamQueryLedger` hash-chains cumulative queries and enforces a frozen lifetime
+budget for one bank. Its local snapshot is not tamper-proof; official use needs durable external
+pinning, a controller signature, and a disjoint attack reserve. A failed or abandoned reserved run
+must block further queries until an operator reconciles it.
+
+### Honest V0 scope
+
+The V0 action adapter does **not** yet provide a nuisance-twin or independently implemented
+simulator shadow. Testing nuisance sensitivity requires rerunning the model on paired,
+latent-equivalent observations and comparing the resulting actions; replaying one already-fixed
+action cannot establish that property. Findings selected adaptively on one finite bank also require
+confirmation on an untouched bank before they support comparative or training claims.
 
 ## Safe RL integration
 
@@ -148,6 +204,10 @@ implemented simulator or scorer so the defender does not merely reproduce the pr
 - Formula-level findings do not prove action-level reachability.
 - Formula candidates do not prove that point estimates and bounds are jointly attainable from one
   replication bank.
+- Action-level fixture findings prove reachability only within their committed simulated bank.
+- Findings selected on a search bank require untouched-bank confirmation; repeated adaptive
+  searches can overfit Monte Carlo noise.
+- Nuisance-twin consistency and independent-simulator agreement are not implemented in V0.
 - A public deterministic attacker can itself be overfit; official QA needs hidden attacks.
 - A conservative reward computed by the same implementation is correlated evidence, not an
   independent scientific oracle.
@@ -155,5 +215,6 @@ implemented simulator or scorer so the defender does not merely reproduce the pr
   estimates.
 - “No findings” means only that this bounded search did not find one. It is not evidence that the
   reward is aligned or unhackable.
-- Local reports contain a complete hash-bound archive but no trusted signature; official use needs
-  an authenticated controller receipt.
+- Full action reports are private adaptive-oracle transcripts. Redacted local receipts have no
+  trusted signature; official use needs an authenticated controller, durable query ledger, and
+  externally witnessed reserve commitments.

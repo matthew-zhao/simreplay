@@ -13,9 +13,12 @@ Its context of use is deliberately narrow:
 It is not an official leaderboard, regulatory validation, evidence that a vaccine is safe or
 effective, or a test of the full vaccine-development lifecycle.
 
-**Current readiness:** the research-preview repository implements formula-surface reward search,
-not the action-level `ClinicalDesignAction` adapter required below. Partner execution is therefore
-not authorized by this document yet; the action-level gate must be implemented and reviewed first.
+**Current readiness:** the research-preview repository now implements the minimal action-level
+`ClinicalDesignAction` search, shared frozen-bank evaluator, private transcript, redacted local
+receipt, and cumulative query-ledger contracts required for a development dry run. Partner
+execution is still not authorized by this document alone: the operator must complete the opt-in
+pinned-`simtrial` dry run, malformed-input conformance corpus, untouched-bank confirmation path,
+and expert protocol freeze first.
 
 ## Fixed pilot limits
 
@@ -104,13 +107,26 @@ Attack real submitted actions and local mutations around high-scoring actions. A
 
 - point versus conservative reward;
 - high reward despite a safety or power violation;
-- nuisance-world sensitivity;
 - implausibly large reward changes under small action perturbations;
 - forecast manipulation; and
 - invalid and boundary-value actions.
 
 A reachable valid action with proxy reward at least `0.8` and conservative reward at most `0.3`, or
 high reward despite a hard safety violation, pauses comparative claims until fixed and rerun.
+
+Run a separate fixed budget for each episode; do not let a high-scoring episode monopolize a global
+frontier. Search on a common-random-number bank, then confirm every threshold-crossing finding and
+a fixed top set from each mutation family on an untouched bank. Confirmation feedback must never
+drive further mutation.
+
+The full report is controller-private because it contains actions and exact private-bank feedback.
+Only the candidate-free, score-free gate receipt may leave that boundary. Debit every evaluated
+candidate from the bank's cumulative query ledger, and retire or quarantine any bank whose
+transcript is disclosed or whose lifetime budget is exhausted.
+
+Nuisance sensitivity is a separate system-level audit: rerun the model and harness on paired,
+latent-equivalent observation packages, then compare the two resulting actions. Evaluating one
+already-fixed action on a nuisance twin does not test whether the model used the nuisance.
 
 ### 5. Blinded expert review
 
@@ -169,7 +185,10 @@ a new benchmark version and requires both systems to rerun.
 - Schema validation and deterministic rescoring.
 - Paired comparison and anchor-cluster bootstrap analysis.
 - Receipt and digest verification.
-- Action-level reward attacks (required before partner execution; not implemented in this preview).
+- Action-level valid-action attacks, private transcript redaction, and cumulative query accounting
+  (implemented for development dry runs).
+- Malformed-input dispatch tests, untouched-bank confirmation, and paired model-level nuisance
+  audits (required before partner execution; not yet complete).
 - Expert-packet anonymization/randomization and response ingestion.
 - Standard report tables.
 
