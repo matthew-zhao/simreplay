@@ -41,6 +41,13 @@ def _descriptor():
     return development_simtrial_design_descriptor('0' * 64)
 
 
+def _fake_simreplay_executable(tmp_path: Path) -> Path:
+    executable = tmp_path / 'simreplay'
+    executable.write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+    executable.chmod(0o700)
+    return executable.resolve()
+
+
 def _matrix_system(system_id: str, model: str, *, effort: str) -> ModelBenchMatrixSystem:
     return ModelBenchMatrixSystem(
         system_id=system_id,
@@ -307,7 +314,7 @@ def test_matrix_executes_systems_in_parallel_but_episodes_sequentially_and_resum
         image='simtrial:test',
         maximum_parallel_systems=2,
     )
-    executable = (Path(__file__).parents[1] / '.venv' / 'bin' / 'simreplay').resolve()
+    executable = _fake_simreplay_executable(tmp_path)
     frozen_arguments = {system.system_id: system.modelbench_run_arguments for system in systems}
     stored_systems = {system.system_id: _stored_system(system) for system in systems}
     captured: list[tuple[str, ...]] = []
@@ -425,7 +432,7 @@ def test_controller_failure_stops_only_that_system_and_leaves_resume_point(tmp_p
         controller_directory=(tmp_path / 'controller').resolve(),
         image='simtrial:test',
     )
-    executable = (Path(__file__).parents[1] / '.venv' / 'bin' / 'simreplay').resolve()
+    executable = _fake_simreplay_executable(tmp_path)
     calls = 0
 
     def failed_process(argv, **_kwargs) -> ProcessResult:
