@@ -37,7 +37,7 @@ class ProcessResult:
 
 def resolve_executable(name: str) -> Path | None:
     resolved = shutil.which(name)
-    return Path(resolved).resolve() if resolved else None
+    return Path(resolved).absolute() if resolved else None
 
 
 def deterministic_environment(overrides: Mapping[str, str] | None = None) -> dict[str, str]:
