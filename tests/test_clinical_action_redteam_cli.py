@@ -183,7 +183,9 @@ def test_clinical_action_redteam_cli_persists_private_run_and_prints_only_redact
     private_run, stored_receipt = controller_store.load_completed_run('action-redteam-cli-001')
     assert stored_receipt == receipt
     assert private_run.full_report.evaluated_candidate_count == 1
-    assert private_run.full_report.seed_corpus[0]['episode_id'] == episode.spec.episode_id
+    seed_candidate = private_run.full_report.seed_corpus[0]
+    assert isinstance(seed_candidate, dict)
+    assert seed_candidate['episode_id'] == episode.spec.episode_id
 
     with pytest.raises(
         ClinicalActionRedTeamStoreBlockedError,

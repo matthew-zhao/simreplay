@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Iterator, Literal, Self
+from typing import Annotated, Iterator, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -64,6 +64,7 @@ _OWNER_DIRECTORY_MODE = 0o700
 _OWNER_FILE_MODE = 0o400
 _IDENTIFIER_PATTERN = r'^[a-zA-Z0-9][a-zA-Z0-9._-]+$'
 _RESERVATION_ID_PATTERN = r'^[0-9a-f]{64}$'
+_SHA256_VALUE = Annotated[str, Field(pattern=SHA256_PATTERN)]
 
 
 class ClinicalActionRedTeamStoreError(RuntimeError):
@@ -100,7 +101,7 @@ class ClinicalActionRedTeamReservationRequest(StrictModel):
     episode_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     episode_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
     observation_sha256: str = Field(pattern=SHA256_PATTERN)
-    source_evaluation_record_sha256s: tuple[str, ...] = Field(min_length=1)
+    source_evaluation_record_sha256s: tuple[_SHA256_VALUE, ...] = Field(min_length=1)
     action_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     reward_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     private_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)

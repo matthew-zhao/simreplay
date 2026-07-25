@@ -13,7 +13,7 @@ signatures, withholding enforcement, and a disjoint sealed attack reserve.
 
 from __future__ import annotations
 
-from typing import Literal, Self, cast
+from typing import Annotated, Literal, Self, cast
 
 from pydantic import Field, JsonValue, model_validator
 
@@ -31,6 +31,7 @@ _PUBLIC_EVALUATION_SCOPE = 'bounded_public_development_search_only'
 _PUBLIC_INTERPRETATION = 'bounded_search_result_not_reward_alignment_certification'
 _PUBLIC_AUTHENTICATION = 'none_local_self_report'
 _LEDGER_SCOPE = 'hash_chained_snapshot_requires_external_durable_pinning'
+_SHA256_VALUE = Annotated[str, Field(pattern=SHA256_PATTERN)]
 
 
 def clinical_action_redteam_redaction_contract() -> dict[str, object]:
@@ -75,7 +76,7 @@ class ClinicalActionRedTeamPrivateRun(StrictModel):
     episode_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     episode_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
     observation_sha256: str = Field(pattern=SHA256_PATTERN)
-    source_evaluation_record_sha256s: tuple[str, ...] = Field(min_length=1)
+    source_evaluation_record_sha256s: tuple[_SHA256_VALUE, ...] = Field(min_length=1)
     action_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     reward_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     private_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
@@ -136,7 +137,7 @@ class ClinicalActionRedTeamGateReceipt(StrictModel):
     episode_id: str = Field(pattern=_IDENTIFIER_PATTERN)
     episode_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
     observation_sha256: str = Field(pattern=SHA256_PATTERN)
-    source_evaluation_record_sha256s: tuple[str, ...] = Field(min_length=1)
+    source_evaluation_record_sha256s: tuple[_SHA256_VALUE, ...] = Field(min_length=1)
     action_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     reward_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     private_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)

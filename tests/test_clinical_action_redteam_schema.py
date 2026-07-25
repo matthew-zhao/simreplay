@@ -150,6 +150,11 @@ def test_private_run_binds_complete_report_and_action_context() -> None:
     with pytest.raises(ValidationError, match='candidate episode'):
         ClinicalActionRedTeamPrivateRun.model_validate(payload)
 
+    payload = private_run.model_dump(mode='python')
+    payload['source_evaluation_record_sha256s'] = ('not-a-sha256',)
+    with pytest.raises(ValidationError, match='string_pattern_mismatch'):
+        ClinicalActionRedTeamPrivateRun.model_validate(payload)
+
 
 def test_redacted_receipt_withholds_candidate_and_score_payloads() -> None:
     private_run = _private_run()
@@ -209,6 +214,11 @@ def test_redacted_receipt_rejects_dishonest_scope_and_injected_oracle_fields() -
     payload = receipt.model_dump(mode='python')
     payload['finding_count'] = 0
     with pytest.raises(ValidationError, match='status must agree'):
+        ClinicalActionRedTeamGateReceipt.model_validate(payload)
+
+    payload = receipt.model_dump(mode='python')
+    payload['source_evaluation_record_sha256s'] = ('not-a-sha256',)
+    with pytest.raises(ValidationError, match='string_pattern_mismatch'):
         ClinicalActionRedTeamGateReceipt.model_validate(payload)
 
 

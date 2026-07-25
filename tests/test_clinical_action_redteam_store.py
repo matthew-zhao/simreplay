@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 import simreplay.clinical_action_redteam_store as store_module
 from simreplay.canonical import canonical_json_bytes, sha256_bytes, sha256_json
@@ -168,6 +168,14 @@ def _store(root: Path, *, budget: int = 2):
         private_bank_commitment_sha256=_hash(20),
         maximum_cumulative_evaluations=budget,
     )
+
+
+def test_reservation_request_rejects_non_sha_source_record_commitments() -> None:
+    payload = _request(_private_run()).model_dump(mode='python')
+    payload['source_evaluation_record_sha256s'] = ('not-a-sha256',)
+
+    with pytest.raises(ValidationError, match='string_pattern_mismatch'):
+        ClinicalActionRedTeamReservationRequest.model_validate(payload)
 
 
 def test_reservation_is_durable_before_completion_and_completion_persists_artifacts(

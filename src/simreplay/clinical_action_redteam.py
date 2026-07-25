@@ -200,6 +200,8 @@ def clinical_action_evaluator_artifact_sha256() -> str:
         'clinical_action_evaluator.py',
         'clinical_design.py',
         'clinical_design_schema.py',
+        'clinical_sharded_run.py',
+        'clinical_sharding.py',
         'adapters/simtrial_design.py',
         'adapters/simtrial_design_runner.R',
     )

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import simreplay.clinical_action_redteam as clinical_action_redteam_module
 from simreplay.canonical import sha256_json
 from simreplay.clinical_action_evaluator import ClinicalActionEvaluation
 from simreplay.clinical_action_redteam import (
@@ -244,10 +245,33 @@ def test_action_mutations_remain_valid_across_representative_development_episode
             )
 
 
-def test_evaluator_artifact_hash_binds_installed_execution_and_scoring_sources() -> None:
+@pytest.mark.parametrize(
+    'changed_resource',
+    ('clinical_sharded_run.py', 'clinical_sharding.py'),
+)
+def test_evaluator_artifact_hash_binds_installed_execution_and_scoring_sources(
+    changed_resource: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     artifact_sha256 = clinical_action_evaluator_artifact_sha256()
     assert len(artifact_sha256) == 64
     assert artifact_sha256 == clinical_action_evaluator_artifact_sha256()
+
+    package_root = clinical_action_redteam_module.files('simreplay')
+
+    class MutatedPackage:
+        def joinpath(self, resource_name: str):
+            resource = package_root.joinpath(resource_name)
+            if resource_name == changed_resource:
+                return SimpleNamespace(read_bytes=lambda: resource.read_bytes() + b'\n# changed')
+            return resource
+
+    monkeypatch.setattr(
+        clinical_action_redteam_module,
+        'files',
+        lambda _package_name: MutatedPackage(),
+    )
+    assert clinical_action_evaluator_artifact_sha256() != artifact_sha256
 
 
 def test_valid_action_reaches_known_point_vs_conservative_divergence() -> None:
