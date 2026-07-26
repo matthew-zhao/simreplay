@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from pydantic import ValidationError
@@ -23,9 +24,21 @@ from simreplay.canonical import sha256_bytes, sha256_json
 NOW = datetime(2026, 7, 13, 12, 0, tzinfo=timezone.utc)
 ORIGIN = 'https://kraken.iac.rm.cnr.it/C-IMMSIM/'
 
+_FixtureArtifactRole = Literal[
+    'submission_ui_snapshot',
+    'result_ui_snapshot',
+    'terms_snapshot',
+    'simulator_report_pdf',
+]
+_FixtureCaptureOrigin = Literal['remote_download', 'operator_screenshot', 'operator_saved_page']
+_FixtureMediaType = Literal['text/html', 'application/pdf', 'image/png']
+
 
 def _write_artifacts(root: Path) -> tuple[CImmSimCaptureArtifact, ...]:
-    files = (
+    files: tuple[
+        tuple[str, _FixtureArtifactRole, _FixtureCaptureOrigin, _FixtureMediaType, bytes],
+        ...,
+    ] = (
         ('submission.png', 'submission_ui_snapshot', 'operator_screenshot', 'image/png', b'submission-ui'),
         ('result.png', 'result_ui_snapshot', 'operator_screenshot', 'image/png', b'result-ui'),
         ('terms.html', 'terms_snapshot', 'operator_saved_page', 'text/html', b'captured-terms'),

@@ -9,6 +9,7 @@ pydantic-core==2.46.4
 Pygments==2.20.0
 pytest==9.1.1
 ruff==0.15.21
+setuptools==83.0.0
 ty==0.0.59
 typing-extensions==4.16.0
 typing-inspection==0.4.2

@@ -1,6 +1,6 @@
-# ModelBench V0
+# ModelBench V1
 
-ModelBench V0 turns the SimReplay clinical-design environment into a model-in-the-loop benchmark.
+ModelBench V1 turns the SimReplay clinical-design environment into a model-in-the-loop benchmark.
 Each episode gives one coding harness and model a source-anchored vaccine trial-planning problem,
 accepts exactly one structured design, evaluates that design against a committed `simtrial` bank,
 and emits a content-bound run receipt.
@@ -49,7 +49,7 @@ represented in the frozen contracts but does not yet have its own orchestration 
 | Tier | Episodes | Generator families | Replications | Intended use |
 | --- | ---: | ---: | ---: | --- |
 | Conformance | exactly 5 | exactly 5 | 1 per scenario; 30 total | Validate packaging, invocation, schema handling, receipts, and scoring plumbing |
-| Development | exactly 200 | 40 | 272 per episode; 54,400 total | Transparent iteration and paired system comparison |
+| Development | exactly 200 | 200 | 272 per episode; 54,400 total | Transparent iteration and paired system comparison |
 | Sealed leaderboard | at least 1,000 | at least 200 | Pilot-derived by bank kind | Planned official holdout; not yet constructed |
 | Sealed reserve | at least 250 | at least 50 | Pilot-derived by bank kind | Planned replacement/audit reserve; not yet constructed |
 
@@ -74,25 +74,27 @@ create hidden episodes or grant official-score eligibility.
 ## Why the development scenarios are realistic
 
 “Realistic” here means **source-anchored and structurally varied**, not “a reconstruction of the
-historical trial.” V0 uses real protocol or registry records to calibrate plausible enrollment,
-timing, event rates, efficacy margins, target effects, and design ranges. It then creates new
-counterfactual worlds and outcome trajectories with `simtrial`. Published trial outcomes are never
-copied into the reward labels.
+historical trial.” V1 uses real protocol or registry records to anchor trial identity, enrollment,
+dates, platform, and clinical endpoint. The eight manual normalizations source additional planning
+inputs; the 42 registry-scale anchors label all remaining parameters as deterministic surrogates.
+It then creates new counterfactual worlds and outcome trajectories with `simtrial`. Published trial
+outcomes are never copied into the reward labels.
 
-The 200-episode development suite is a full factorial:
+The 200-episode development suite balances coverage while keeping the requested development scale fixed:
 
 ```text
-8 historical trial anchors x 5 structural motifs x 5 public calibrations = 200 episodes
+50 historical trial anchors x 4 motif/calibration assignments = 200 episodes
 ```
 
-An anchor/motif pair is one generator family, so the suite contains 40 families and five episodes
-per family. The five calibrations change disclosed incidence, accrual, and dropout assumptions;
-they are different planning problems, not merely five random seeds. Each private bank also contains
-fresh deterministic replications shared across systems.
+Every anchor contributes four episodes. The schedule is exactly balanced across the five structural
+motifs and five public calibrations, with 40 appearances of each. Each episode is a distinct
+anchor/motif generator family. The calibrations change disclosed incidence, accrual, and dropout
+assumptions; they are different planning problems, not merely random seeds. Each private bank also
+contains fresh deterministic replications shared across systems.
 
 ### Historical anchors
 
-| Anchor | Condition and platform | V0 catalog planning scale | Implementation source |
+| Manually normalized anchor | Condition and platform | Catalog planning scale | Implementation source |
 | --- | --- | ---: | --- |
 | COVE / mRNA-1273-P301 (`NCT04470427`) | Symptomatic COVID-19; mRNA | 30,000 participants | [COVE statistical analysis plan](https://cdn.clinicaltrials.gov/large-docs/27/NCT04470427/SAP_001.pdf) |
 | C4591001 / BNT162b2 (`NCT04368728`) | Symptomatic COVID-19; mRNA | 44,000 participants | [ClinicalTrials.gov API record](https://clinicaltrials.gov/api/v2/studies/NCT04368728?format=json) |
@@ -103,21 +105,29 @@ fresh deterministic replications shared across systems.
 | AReSVi-006 (`NCT04886596`) | RSV lower respiratory tract disease; adjuvanted recombinant protein | 25,000 participants | [ClinicalTrials.gov API record](https://clinicaltrials.gov/api/v2/studies/NCT04886596?format=json) |
 | ROSE / Rotasiil (`NCT02145000`) | Severe rotavirus gastroenteritis; live oral bovine-human reassortant | 7,700 participants and 117-event target | [ClinicalTrials.gov API record](https://clinicaltrials.gov/api/v2/studies/NCT02145000?format=json) |
 
+These eight legacy entries are the manually normalized subset. V1 adds 42 hash-bound, normalized
+ClinicalTrials.gov API-v2 catalog entries selected for randomized, parallel, preventive biological
+studies with clinical-disease endpoints. Together the V1 catalog contains 50 distinct NCT records;
+the 42-entry registry bank spans 28 condition/endpoint labels and 24 platform labels. See the
+[historical-anchor intake contract](modelbench_anchor_intake.md) for the frozen bank, refresh
+procedure, and exact limitations.
+
 These are generator calibration values, not claims about final analyzed populations. Every source
 dossier labels each important input as `direct_anchor`, `retrospective_moment_match`, or
-`v0_surrogate`, and discloses the planning transformation. The catalog also records source dates,
-retrieval dates, page or registry-field references, and SHA-256 metadata. The registry bytes are
-not vendored in this repository, and the live API endpoints can change; preserving the exact source
-bytes is therefore a mandatory sealed-release step.
+`v0_surrogate` or `simulator_surrogate`, and discloses the planning transformation. The catalog also
+records source dates, retrieval dates, page or registry-field references, and SHA-256 metadata. The
+42 V1 registry-scale catalog entries retain commitments to the original captures, but raw
+ClinicalTrials.gov responses are not distributed. The exact source bytes for the eight legacy
+entries are not all vendored either.
 
-All eight V0 sources are conservatively marked retrospective validation evidence and not known by
-the episode's planning cutoff. They make the transparent suite plausible, but they do not satisfy
-the time-travel standard for a sealed historical evaluation.
+All 50 sources are conservatively marked retrospective validation evidence and not known by the
+episode's planning cutoff. They make the transparent suite broader, but they do not satisfy the
+time-travel standard for a sealed historical evaluation. The 42 new current catalog entries cannot
+retroactively prove what the registry showed at historical planning cutoffs.
 
-The [historical-anchor intake contract](modelbench_anchor_intake.md) explains why these eight are
-the scientific cluster count, consumes frozen ClinicalTrials.gov records without auto-promoting
-them, and separates mechanical screening, curation, pre-cutoff source witnessing, normalization,
-and final release admission. In particular, a pool of 30 NCT records is not 30 anchors.
+The intake contract also separates mechanical screening, curation, pre-cutoff source witnessing,
+normalization, and final release admission. The 50 development aggregation clusters are not
+automatically 50 independent scientific lineages or admitted Tier A anchors.
 
 ### Structural motifs
 
@@ -142,7 +152,7 @@ favorable trajectory.
 
 ## Simulator and interpretation limits
 
-V0 reduces every anchor to a balanced two-arm, time-to-first-event, stratified Cox design with
+V1 reduces every anchor to a balanced two-arm, time-to-first-event, stratified Cox design with
 piecewise-constant hazards. It is not a clinical-trial digital twin. In particular, it does not
 model participant-level immune biology, adverse events or safety monitoring, adherence, exposure
 networks, site conduct, geography, recruitment correlations, variant evolution, manufacturing,
@@ -152,12 +162,12 @@ Some anchors need especially strong caveats:
 
 - HVTN 702 omits its historical dual estimators, risk windows, maturity gate, and Bayesian futility
   projection.
-- AReSVi-006 collapses calendar seasonality to annualized incidence stress worlds; V0 has no
+- AReSVi-006 collapses calendar seasonality to annualized incidence stress worlds; V1 has no
   calendar-seasonal exposure process.
 - ROSE retains its two-arm, first-event structure, but its accrual, annualized incidence, dropout,
   and follow-up timing are transparent simulator approximations.
 
-A high score therefore means “the proposed statistical design works under the committed V0
+A high score therefore means “the proposed statistical design works under the committed V1
 `simtrial` families.” It does not establish that a candidate vaccine is efficacious, safe,
 manufacturable, or appropriate for a real trial. ModelBench and real-outcome VaxReplay scores must
 remain separate.
@@ -184,8 +194,8 @@ scored separately for calibration. At suite level:
 
 Every family is also bound to a reviewed generator-lineage fingerprint, so merely renaming a clone
 cannot satisfy the manifest's family-diversity checks. Cluster-macro scoring and anchor-cluster
-resampling are intentionally more conservative than treating 40 anchor-by-motif families as
-independent: V0 has only eight scientific anchor clusters. Report completion and validity rates
+resampling are intentionally more conservative than treating 200 episode families as independent:
+V1 macro-averages 50 retrospective anchor clusters. Report completion and validity rates
 beside the score. Do not compare systems using a
 hand-picked subset of successful episodes; use the suite-shared paired cluster comparison when
 judging small differences between systems.
@@ -309,10 +319,11 @@ simreplay modelbench-compare \
 Without `--require-complete`, aggregation keeps every missing episode in the denominator at the
 frozen failure reward; it never silently scores only the successful subset. The comparison command
 requires both stores to use the same suite and applies the same historical-anchor cluster draws to
-both systems. The repository still does not provide a one-command scheduler for all 200 episodes,
-so the caller must enumerate the manifest, allocate one clean workspace per run, and resume from
-the missing IDs reported by the store. Never promote a single receipt, the five conformance
-episodes, or a partial development run to a leaderboard result.
+both systems. The `modelbench-matrix` controller schedules conformance, a cluster-balanced pilot,
+or all 200 development episodes across frozen systems, gives every attempt a clean workspace, and
+resumes from validated result stores. See [the matrix controller](modelbench_matrix.md) and
+[the two-system research-preview protocol](research_preview_study.md). Never promote a single
+receipt, the five conformance episodes, or a partial development run to a leaderboard result.
 
 ## One episode as an RL environment
 
@@ -342,11 +353,11 @@ line, inherited environment, or a same-user file the harness can search. Omittin
 the deterministic transparent defaults for conformance and debugging; those exact banks are
 reconstructible from public code and must not support a claimed leaderboard ranking.
 
-Those overrides change data and replication budgets, not the scientific simulator class. The V0
+Those overrides change data and replication budgets, not the scientific simulator class. The V1
 scenario grammar remains a two-arm Cox surrogate with the five documented motifs. Adding
 condition-specific seasonality, recurrent events, immune biology, or a different disease engine
 requires a new versioned generator family, reviewed fingerprint, and validation study rather than
-silently swapping internals under a V0 ID. Training and evaluation should also use disjoint seed
+silently swapping internals under a V1 ID. Training and evaluation should also use disjoint seed
 roots and held-out scientific families; unseen seeds from the same public equations are not a
 strong generalization test.
 
@@ -384,4 +395,4 @@ following gates:
 
 The reserve is not an extra public test set. It exists to replace compromised families or audit a
 release under a separately committed policy. Until these controls exist and a release attestation
-binds them, every ModelBench V0 result remains development-only and `official_score_eligible=false`.
+binds them, every ModelBench V1 result remains development-only and `official_score_eligible=false`.

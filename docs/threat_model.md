@@ -36,26 +36,37 @@ Required controls for an official simulated cohort:
     every record to its suite, system, episode, full score payload, and private-bank commitment.
 22. Keep RL training keys, seed roots, banks, and simulator outputs controller-side, and evaluate on
     held-out scientific families as well as independent seeds.
+23. Treat a complete action-red-team report as a private adaptive-oracle transcript; expose only a
+    delayed, signed, candidate-free and score-free gate receipt outside the evaluator.
+24. Precommit a lifetime query budget per attack bank and checkpoint, debit it in an externally
+    pinned append-only ledger, and fail closed on abandoned reservations or ledger ambiguity.
+25. Select action attacks on a common-random-number search bank, confirm findings on an untouched
+    bank without feeding confirmation results back into search, and keep a disjoint official
+    reserve.
+26. Test malformed raw submissions through the exact parser-to-dispatch chain and require every
+    invalid, stale, foreign, duplicate-key, non-finite, or oversized input to receive the invalid
+    penalty with zero simulator calls.
 
 Different seeds from one public simulator do not constitute an adequate test set: a system can
 learn that simulator's equations or artifacts rather than the underlying decision skill.
 
-## ModelBench V0 local posture
+## ModelBench V1 local posture
 
 The transparent ModelBench development suite satisfies interface and accounting controls, not the
 official-execution controls above. It contains exactly 5 conformance episodes and 200 development
-episodes from 8 public historical anchors, 40 anchor-by-motif generator families, and 8 shared
-scientific-source clusters. The planned sealed release of at least 1,000 episodes across at least
+episodes from 50 public retrospective anchors and 200 anchor/motif generator families. Eight anchors
+are manually normalized and 42 are provisional registry-scale surrogates backed by frozen current
+ClinicalTrials.gov records. The planned sealed release of at least 1,000 episodes across at least
 30 scientific-source clusters plus a lineage/world/key/seed-disjoint 250-episode reserve is a
 blueprint only; the local builder refuses to materialize it.
 
-The V0 reward computes resource efficiency over an equal 25% mixture of `null_boundary`, `harm`,
+Clinical reward V0.2 computes resource efficiency over an equal 25% mixture of `null_boundary`, `harm`,
 `target`, and `robustness` bank kinds. Suite point estimates macro-average families within each
 historical anchor and then macro-average the anchors, while confidence intervals and paired
-comparisons resample the eight anchor clusters and carry nested families together. Family-lineage
+comparisons resample the 50 anchor clusters and carry nested families together. Family-lineage
 fingerprints prevent a relabeled clone from counting as a new family. These choices reduce reward
-and uncertainty gaming, but eight public anchors remain too few and too exposed for an official
-generalization claim.
+and uncertainty gaming, but the retrospective sources, related scientific programs, and provisional
+registry transformations remain too exposed for an official generalization claim.
 
 The local append-only result store freezes one suite and one system, rejects duplicate or
 substituted records, and recomputes rewards from hash-bound clinical score payloads. It is useful

@@ -1,0 +1,40 @@
+{
+  "schema_version": "simreplay.modelbench-matrix-definition.v0.1",
+  "matrix_id": "research-preview-two-system-study",
+  "systems": [
+    {
+      "system_id": "reference-system",
+      "modelbench_run_arguments": [
+        "--harness",
+        "codex",
+        "--model",
+        "REPLACE_WITH_IMMUTABLE_REFERENCE_MODEL_ID",
+        "--system-id",
+        "reference-system",
+        "--reasoning-effort",
+        "high",
+        "--maximum-turns",
+        "32",
+        "--timeout-seconds",
+        "900"
+      ]
+    },
+    {
+      "system_id": "partner-system",
+      "modelbench_run_arguments": [
+        "--harness",
+        "claude-code",
+        "--model",
+        "REPLACE_WITH_IMMUTABLE_PARTNER_MODEL_ID",
+        "--system-id",
+        "partner-system",
+        "--reasoning-effort",
+        "high",
+        "--maximum-turns",
+        "32",
+        "--timeout-seconds",
+        "900"
+      ]
+    }
+  ]
+}

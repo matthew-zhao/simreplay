@@ -119,8 +119,10 @@ def test_aggregation_rejects_output_bound_to_another_payload() -> None:
 def test_large_development_profile_builds_seven_thousand_frozen_replications() -> None:
     cohort = build_cove_large_development_cohort(engine_descriptor=development_simtrial_design_descriptor('0' * 64))
     plan = build_clinical_shard_plan(cohort.bundle, maximum_replications_per_shard=128)
+    private_bank = cohort.bundle.private_bank
+    assert private_bank is not None
 
     assert sum(COVE_LARGE_DEVELOPMENT_REPLICATIONS.values()) == 7_000
-    assert len(cohort.bundle.private_bank.replications) == 7_000
+    assert len(private_bank.replications) == 7_000
     assert len(plan.shards) == 55
     assert plan.total_replications == 7_000

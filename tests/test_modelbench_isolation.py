@@ -361,6 +361,25 @@ def test_real_executor_allows_exact_host_and_blocks_other_and_direct_egress() ->
     broker_image = image_id('simreplay-modelbench-egress:v0.1')
     if not worker_image.startswith('sha256:') or not broker_image.startswith('sha256:'):
         pytest.skip('local worker or ModelBench broker test image is unavailable')
+    external_preflight = subprocess.run(
+        (
+            docker,
+            'run',
+            '--rm',
+            '--pull=never',
+            worker_image,
+            '-fsS',
+            '--max-time',
+            '10',
+            'https://example.com',
+            '-o',
+            '/dev/null',
+        ),
+        check=False,
+        capture_output=True,
+    )
+    if external_preflight.returncode != 0:
+        pytest.skip('Docker runtime has no external DNS/TLS connectivity for the egress integration test')
 
     probe_root = Path(tempfile.mkdtemp(prefix='.modelbench-executor-test-', dir=Path.cwd())).resolve()
     public = probe_root / 'public'
@@ -378,7 +397,7 @@ def test_real_executor_allows_exact_host_and_blocks_other_and_direct_egress() ->
     )
     command = (
         'cat /input/TASK.md > /output/submission.json; '
-        'curl -fsS --max-time 10 https://example.com -o /output/allowed.html; '
+        'curl -fsS --max-time 10 https://example.com -o /output/allowed.html || exit 80; '
         'if curl -fsS --max-time 5 https://iana.org -o /dev/null; then exit 81; fi; '
         'if curl --noproxy "*" -kfsS --max-time 5 https://1.1.1.1 -o /dev/null; then exit 82; fi'
     )

@@ -1,4 +1,4 @@
-"""Source-anchored clinical episode generation for ModelBench V0.
+"""Source-anchored clinical episode generation for ModelBench V1.
 
 The generated episodes are transparent development surrogates. Historical trial
 documents anchor their scale and planning assumptions; all outcome labels come
@@ -56,11 +56,17 @@ from simreplay.clinical_design_schema import (
     IntegerDesignRange,
     NumericRange,
 )
+from simreplay.modelbench_registry_anchors import (
+    RegistryScaleAnchorEntry,
+    load_registry_scale_anchor_bank,
+    parse_registry_partial_date,
+    registry_anchor_bank_sha256,
+)
 from simreplay.modelbench_schema import ModelBenchTier
 from simreplay.schema import EngineDescriptor, StrictModel
 from simreplay.seeds import SeedDeriver
 
-MODELBENCH_CLINICAL_GENERATOR_VERSION = 'simreplay.modelbench-clinical-generator.v0.1'
+MODELBENCH_CLINICAL_GENERATOR_VERSION = 'simreplay.modelbench-clinical-generator.v1.0'
 MODELBENCH_CONFORMANCE_REPLICATIONS_PER_SCENARIO = 1
 MODELBENCH_HARM_HAZARD_RATIO = 1.15
 MODELBENCH_DEVELOPMENT_REPLICATIONS_PER_SCENARIO_BY_BANK_KIND: Mapping[BankKind, int] = MappingProxyType(
@@ -87,6 +93,48 @@ class ClinicalAnchorId(str, enum.Enum):
     ZOE50 = 'zoe50'
     ARESVI006 = 'aresvi006'
     ROSE = 'rose'
+    AD26_RSV_PREF = 'ad26-rsv-pref'
+    AD5_NCOV = 'ad5-ncov'
+    ARCT154 = 'arct154'
+    BBIBP_CORV = 'bbibp-corv'
+    CAPITA_PCV13 = 'capita-pcv13'
+    CERVARIX_PATRICIA = 'cervarix-patricia'
+    CLOVER_CDI = 'clover-cdi'
+    COMPAS_PCV10 = 'compas-pcv10'
+    CORONAVAC = 'coronavac'
+    CVNCOV = 'cvncov'
+    CYD_TDV_LATAM = 'cyd-tdv-latam'
+    DR5001 = 'dr5001'
+    ETEC_PATCH = 'etec-patch'
+    EV71_01507857 = 'ev71-01507857'
+    EV71_01508247 = 'ev71-01508247'
+    EXPEC9V = 'expec9v'
+    FLUBLOK_QIV = 'flublok-qiv'
+    FLUBLOK_TIV = 'flublok-tiv'
+    GARDASIL_FUTURE = 'gardasil-future'
+    GARDASIL9 = 'gardasil9'
+    GSK_ADJ_FLU = 'gsk-adj-flu'
+    GSK_QIV_CHILD = 'gsk-qiv-child'
+    HERPEVAC = 'herpevac'
+    KOLKATA_OCV = 'kolkata-ocv'
+    MF59_AQIV = 'mf59-aqiv'
+    MOSAICO = 'mosaico'
+    NOROVIRUS_BIVALENT = 'norovirus-bivalent'
+    NVX_COV2373 = 'nvx-cov2373'
+    R21 = 'r21'
+    ROTATEQ_DEVELOPING = 'rotateq-developing'
+    ROTARIX_AFRICA = 'rotarix-africa'
+    RSVPREF_MATERNAL = 'rsvpref-maternal'
+    RTSS = 'rtss'
+    RV144 = 'rv144'
+    RV3_BB = 'rv3-bb'
+    SCB2019 = 'scb2019'
+    STRIVE_EBOLA = 'strive-ebola'
+    TAK003 = 'tak003'
+    TYPBAR_TCV = 'typbar-tcv'
+    VARICELLA_CHINA = 'varicella-china'
+    VERO_FLU = 'vero-flu'
+    VPM1002 = 'vpm1002'
 
 
 class ClinicalWorldMotif(str, enum.Enum):
@@ -172,6 +220,9 @@ class HistoricalClinicalAnchor(StrictModel):
     registry_id: str = Field(pattern=r'^NCT[0-9]{8}$')
     planning_cutoff: date
     source: ClinicalSourceReference
+    normalization_level: Literal['manually_normalized', 'registry_scale_surrogate'] = 'manually_normalized'
+    clinical_endpoint_description: str | None = Field(default=None, min_length=1)
+    registry_anchor_bank_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
     planned_enrollment: int = Field(ge=500, le=100_000)
     accrual_years: float = Field(gt=0.0, allow_inf_nan=False)
     administrative_years: float = Field(gt=0.0, allow_inf_nan=False)
@@ -184,7 +235,10 @@ class HistoricalClinicalAnchor(StrictModel):
     minimum_target_power: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
     minimum_robust_power: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
     enrollment_fixed: bool = False
-    parameter_provenance: dict[str, Literal['direct_anchor', 'retrospective_moment_match', 'v0_surrogate']]
+    parameter_provenance: dict[
+        str,
+        Literal['direct_anchor', 'retrospective_moment_match', 'v0_surrogate', 'simulator_surrogate'],
+    ]
     surrogate_limitations: tuple[str, ...] = Field(min_length=1)
 
     @model_validator(mode='after')
@@ -194,7 +248,12 @@ class HistoricalClinicalAnchor(StrictModel):
         if self.target_events >= self.planned_enrollment:
             raise ValueError('historical anchor event target must be below enrollment')
         if self.source.role != 'retrospective_validation' or self.source.known_by_planning_cutoff:
-            raise ValueError('V0 anchor catalog sources must be marked retrospective')
+            raise ValueError('transparent anchor catalog sources must be marked retrospective')
+        if self.normalization_level == 'registry_scale_surrogate':
+            if self.clinical_endpoint_description is None or self.registry_anchor_bank_sha256 is None:
+                raise ValueError('registry-scale anchors must bind their endpoint and frozen catalog')
+        elif self.registry_anchor_bank_sha256 is not None:
+            raise ValueError('manually normalized anchors cannot claim registry-bank normalization')
         return self
 
 
@@ -206,12 +265,12 @@ class ModelBenchClinicalEpisodeSpec(StrictModel):
     anchor_id: ClinicalAnchorId
     world_motif: ClinicalWorldMotif
     calibration_variant: int = Field(ge=0, le=4)
-    generator_version: Literal['simreplay.modelbench-clinical-generator.v0.1'] = MODELBENCH_CLINICAL_GENERATOR_VERSION
+    generator_version: Literal['simreplay.modelbench-clinical-generator.v1.0'] = MODELBENCH_CLINICAL_GENERATOR_VERSION
 
     @model_validator(mode='after')
     def restrict_to_local_tiers(self) -> Self:
         if self.tier not in {ModelBenchTier.CONFORMANCE, ModelBenchTier.DEVELOPMENT}:
-            raise ValueError('the transparent V0 generator cannot materialize sealed episodes')
+            raise ValueError('the transparent V1 generator cannot materialize sealed episodes')
         return self
 
 
@@ -254,7 +313,7 @@ class ModelBenchReleaseBlueprint(StrictModel):
         'de-identified held-out generator families rather than public trial-name recall',
         'private HMAC keys and seed roots generated outside participant workspaces',
         'attested simulator and evaluator images with one-start execution receipts',
-        'freeze pilot-derived per-bank-kind replication budgets; do not reuse the V0 development defaults',
+        'freeze pilot-derived per-bank-kind replication budgets; do not reuse transparent development defaults',
         (
             'give each null-boundary and harm bank kind at least the declared minimum safety budget so zero '
             'observed errors has a one-sided 95% Wilson upper bound below alpha'
@@ -312,21 +371,26 @@ def historical_anchor_catalog() -> dict[ClinicalAnchorId, HistoricalClinicalAnch
 
 
 def build_modelbench_development_specs() -> tuple[ModelBenchClinicalEpisodeSpec, ...]:
-    """Build 8 anchors × 5 structural motifs × 5 parameterizations = 200."""
+    """Build four balanced motif/calibration tasks for each of 50 anchors."""
 
-    return tuple(
-        ModelBenchClinicalEpisodeSpec(
-            episode_id=f'mb-dev-{anchor.value}-{motif.value}-{variant.variant_index:02d}',
-            generator_family_id=f'mb-family-{anchor.value}-{motif.value}-v0',
-            tier=ModelBenchTier.DEVELOPMENT,
-            anchor_id=anchor,
-            world_motif=motif,
-            calibration_variant=variant.variant_index,
-        )
-        for anchor in ClinicalAnchorId
-        for motif in ClinicalWorldMotif
-        for variant in CALIBRATION_VARIANTS
-    )
+    motifs = tuple(ClinicalWorldMotif)
+    anchors = tuple(ClinicalAnchorId)
+    specs: list[ModelBenchClinicalEpisodeSpec] = []
+    for anchor_index, anchor in enumerate(anchors):
+        for slot in range(4):
+            motif = motifs[(anchor_index + slot) % len(motifs)]
+            calibration_variant = (anchor_index + 2 * slot) % len(CALIBRATION_VARIANTS)
+            specs.append(
+                ModelBenchClinicalEpisodeSpec(
+                    episode_id=f'mb-dev-{anchor.value}-{motif.value}-{calibration_variant:02d}',
+                    generator_family_id=f'mb-family-{anchor.value}-{motif.value}-v1',
+                    tier=ModelBenchTier.DEVELOPMENT,
+                    anchor_id=anchor,
+                    world_motif=motif,
+                    calibration_variant=calibration_variant,
+                )
+            )
+    return tuple(specs)
 
 
 def build_modelbench_conformance_specs() -> tuple[ModelBenchClinicalEpisodeSpec, ...]:
@@ -434,7 +498,7 @@ def build_modelbench_clinical_episode(
     )
     reference_action = _build_reference_action(bundle, anchor)
     cohort = ClinicalDevelopmentCohort(
-        cohort_id=f'{spec.episode_id}-transparent-modelbench-v0',
+        cohort_id=f'{spec.episode_id}-transparent-modelbench-v1',
         bundle=bundle,
         reference_action=reference_action,
     )
@@ -459,6 +523,9 @@ def _build_source_dossier(
             'anchor_title': anchor.title,
             'pathogen_or_condition': anchor.pathogen_or_condition,
             'vaccine_platform': anchor.vaccine_platform,
+            'anchor_normalization_level': anchor.normalization_level,
+            'anchor_clinical_endpoint_description': anchor.clinical_endpoint_description,
+            'registry_anchor_bank_sha256': anchor.registry_anchor_bank_sha256,
             'planned_enrollment': anchor.planned_enrollment,
             'anchor_accrual_years': anchor.accrual_years,
             'anchor_administrative_years': anchor.administrative_years,
@@ -563,7 +630,7 @@ def _design_bounds(anchor: HistoricalClinicalAnchor) -> ClinicalDesignBounds:
         minimum_enrollment = maximum_enrollment = center_enrollment
     else:
         minimum_enrollment = _ceil_to_multiple(max(500, 0.75 * center_enrollment), enrollment_multiple)
-        maximum_enrollment = _ceil_to_multiple(1.30 * center_enrollment, enrollment_multiple)
+        maximum_enrollment = min(100_000, _ceil_to_multiple(1.30 * center_enrollment, enrollment_multiple))
     minimum_event_gap = max(5, int(round(anchor.target_events * 0.10)))
     minimum_events = max(3 * minimum_event_gap, int(round(anchor.target_events * 0.65)))
     maximum_events = min(maximum_enrollment, int(math.ceil(anchor.target_events * 1.60)))
@@ -970,10 +1037,90 @@ def _source(
 
 _COMMON_LIMITATIONS = (
     'Do not reproduce participant records, safety surveillance, adherence, site operations, or regulatory review.',
-    'Treat all endpoint hazards, dropout, and accrual perturbations as explicit V0 simulator assumptions.',
+    'Treat all endpoint hazards, dropout, and accrual perturbations as explicit simulator assumptions.',
 )
 
-_ANCHORS: tuple[HistoricalClinicalAnchor, ...] = (
+
+def _registry_scale_anchor(entry: RegistryScaleAnchorEntry, *, bank_sha256: str) -> HistoricalClinicalAnchor:
+    """Transform verified current registry facts into an explicit simulator surrogate."""
+
+    planning_cutoff = parse_registry_partial_date(entry.study_start_date)
+    primary_completion = parse_registry_partial_date(entry.primary_completion_date)
+    elapsed_years = min(6.0, max(0.5, (primary_completion - planning_cutoff).days / 365.25))
+    accrual_years = round(min(2.0, max(0.25, elapsed_years * 0.35)), 3)
+    administrative_years = round(max(accrual_years + 0.25, elapsed_years), 3)
+    maximum_followup_years = round(min(3.0, max(0.5, administrative_years - accrual_years)), 3)
+    target_events = min(entry.enrollment_count - 1, max(40, min(400, round(2.0 * math.sqrt(entry.enrollment_count)))))
+    surrogate_control_hazard = min(
+        0.08,
+        max(0.004, target_events / (0.5 * entry.enrollment_count * maximum_followup_years)),
+    )
+    return HistoricalClinicalAnchor(
+        anchor_id=ClinicalAnchorId(entry.anchor_id),
+        title=entry.title,
+        pathogen_or_condition=entry.pathogen_or_condition,
+        vaccine_platform=entry.vaccine_platform,
+        registry_id=entry.registry_id,
+        planning_cutoff=planning_cutoff,
+        source=ClinicalSourceReference(
+            source_id=f'{entry.registry_id.lower()}-registry-{entry.retrieved_at:%Y%m%d}-v1',
+            role='retrospective_validation',
+            title=f'ClinicalTrials.gov {entry.registry_id} frozen API-v2 snapshot',
+            url=entry.source_url,
+            document_date=parse_registry_partial_date(entry.record_last_update_post_date),
+            retrieved_at=entry.retrieved_at.date(),
+            artifact_sha256=entry.artifact_sha256,
+            page_references=[
+                'protocolSection.designModule',
+                'protocolSection.statusModule',
+                entry.clinical_endpoint_locator,
+            ],
+            known_by_planning_cutoff=False,
+        ),
+        normalization_level='registry_scale_surrogate',
+        clinical_endpoint_description=entry.clinical_endpoint_measure,
+        registry_anchor_bank_sha256=bank_sha256,
+        planned_enrollment=entry.enrollment_count,
+        accrual_years=accrual_years,
+        administrative_years=administrative_years,
+        maximum_followup_years=maximum_followup_years,
+        control_hazard_per_year=surrogate_control_hazard,
+        dropout_hazard_per_year=0.05,
+        null_hazard_ratio=1.00,
+        target_hazard_ratio=0.50,
+        target_events=target_events,
+        minimum_target_power=0.80,
+        minimum_robust_power=0.65,
+        parameter_provenance={
+            'enrollment': 'retrospective_moment_match',
+            'accrual': 'retrospective_moment_match',
+            'administrative_duration': 'retrospective_moment_match',
+            'maximum_followup': 'simulator_surrogate',
+            'control_hazard': 'simulator_surrogate',
+            'dropout': 'simulator_surrogate',
+            'null_effect': 'simulator_surrogate',
+            'target_effect': 'simulator_surrogate',
+            'event_target': 'simulator_surrogate',
+            'target_power': 'simulator_surrogate',
+            'robust_power': 'simulator_surrogate',
+        },
+        surrogate_limitations=(
+            *_COMMON_LIMITATIONS,
+            (
+                'This is a current ClinicalTrials.gov snapshot retrieved after study start, not a '
+                'prospectively witnessed planning-time record or an independently normalized Tier A anchor.'
+            ),
+            (
+                'Only registry identity, enrollment, dates, intervention class, and the selected clinical '
+                'endpoint anchor scale; incidence, event target, effects, dropout, power, and follow-up are '
+                'deterministic ModelBench V1 simulator surrogates.'
+            ),
+            'Transform the selected clinical endpoint to a balanced time-to-first-event Cox design.',
+        ),
+    )
+
+
+_MANUALLY_NORMALIZED_ANCHORS: tuple[HistoricalClinicalAnchor, ...] = (
     HistoricalClinicalAnchor(
         anchor_id=ClinicalAnchorId.COVE,
         title='COVE / mRNA-1273-P301',
@@ -1273,15 +1420,27 @@ _ANCHORS: tuple[HistoricalClinicalAnchor, ...] = (
     ),
 )
 
+_REGISTRY_ANCHOR_BANK = load_registry_scale_anchor_bank()
+_REGISTRY_SCALE_ANCHORS: tuple[HistoricalClinicalAnchor, ...] = tuple(
+    _registry_scale_anchor(entry, bank_sha256=registry_anchor_bank_sha256()) for entry in _REGISTRY_ANCHOR_BANK.entries
+)
+_ANCHORS: tuple[HistoricalClinicalAnchor, ...] = _MANUALLY_NORMALIZED_ANCHORS + _REGISTRY_SCALE_ANCHORS
+
 
 def validate_modelbench_catalog() -> None:
-    if len(_ANCHORS) != 8 or len({anchor.anchor_id for anchor in _ANCHORS}) != 8:
-        raise ValueError('ModelBench V0 requires exactly eight distinct historical anchors')
+    if len(_ANCHORS) != 50 or len({anchor.anchor_id for anchor in _ANCHORS}) != 50:
+        raise ValueError('ModelBench V1 requires exactly 50 distinct transparent historical anchors')
+    if len({anchor.registry_id for anchor in _ANCHORS}) != 50:
+        raise ValueError('ModelBench V1 historical anchors must use distinct registry records')
+    if len(_REGISTRY_SCALE_ANCHORS) != 42 or any(
+        anchor.normalization_level != 'registry_scale_surrogate' for anchor in _REGISTRY_SCALE_ANCHORS
+    ):
+        raise ValueError('ModelBench V1 requires exactly 42 frozen registry-scale surrogate anchors')
     specs = build_modelbench_development_specs()
-    if len(specs) != 200 or len({spec.generator_family_id for spec in specs}) != 40:
-        raise ValueError('ModelBench development catalog must contain 200 episodes in 40 families')
-    if any(sum(item.generator_family_id == spec.generator_family_id for item in specs) != 5 for spec in specs):
-        raise ValueError('every ModelBench development family must contain five variants')
+    if len(specs) != 200 or len({spec.generator_family_id for spec in specs}) != 200:
+        raise ValueError('ModelBench V1 development catalog must contain 200 episodes in 200 families')
+    if any(sum(item.anchor_id == spec.anchor_id for item in specs) != 4 for spec in specs):
+        raise ValueError('every ModelBench V1 anchor must contribute exactly four episodes')
 
 
 validate_modelbench_catalog()

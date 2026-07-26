@@ -97,6 +97,8 @@ def main() -> int:
         clinical_cohort.reference_action,
         clinical_output,
     )
+    clinical_private_bank = clinical_cohort.bundle.private_bank
+    assert clinical_private_bank is not None
 
     cimmsim = CImmSimFixtureParser().parse_directory(ROOT / 'tests' / 'fixtures' / 'cimmsim_synthetic_parser')
     portfolio_bundle = build_toy_bundle(
@@ -156,8 +158,8 @@ def main() -> int:
             'episode_id': clinical_cohort.bundle.manifest.episode_id,
             'manifest_sha256': clinical_cohort.bundle.manifest_sha256,
             'prompt_sha256': sha256_json(clinical_cohort.bundle.prompt),
-            'scenario_count': len(clinical_cohort.bundle.private_bank.scenarios),
-            'replication_count': len(clinical_cohort.bundle.private_bank.replications),
+            'scenario_count': len(clinical_private_bank.scenarios),
+            'replication_count': len(clinical_private_bank.replications),
             'engine_executed': clinical_execution.run_receipt.actual_engine_executed,
             'bank_purpose': clinical_score.bank_purpose.value,
             'official_score_eligible': clinical_score.official_score_eligible,

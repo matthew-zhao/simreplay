@@ -11,7 +11,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from simreplay.canonical import sha256_json
-from simreplay.clinical_design_schema import ClinicalDesignScore
+from simreplay.clinical_design_schema import ClinicalDesignAction, ClinicalDesignScore
 from simreplay.modelbench_isolation import DockerIsolationExecutionReceipt
 from simreplay.schema import SHA256_PATTERN, StrictModel
 
@@ -444,23 +444,25 @@ class ModelBenchRunReceipt(StrictModel):
 
 
 class ModelBenchEvaluationRecord(StrictModel):
-    """One run receipt plus the evaluator-produced score payload, when successful.
+    """One run receipt plus the validated action and evaluator-produced score.
 
     The receipt alone is not authoritative for reward aggregation. This record
-    binds a successful receipt to the complete typed clinical score and rejects
-    any score payload attached to an unsuccessful run.
+    preserves the action required for deterministic re-evaluation, reward
+    red-teaming, and blinded expert review, and binds it to the receipt hash.
     """
 
-    schema_version: Literal['simreplay.modelbench-evaluation-record.v0.2'] = (
-        'simreplay.modelbench-evaluation-record.v0.2'
+    schema_version: Literal['simreplay.modelbench-evaluation-record.v0.3'] = (
+        'simreplay.modelbench-evaluation-record.v0.3'
     )
     receipt: ModelBenchRunReceipt
+    clinical_action: ClinicalDesignAction | None = None
     clinical_score: ClinicalDesignScore | None = None
     isolation_receipt: DockerIsolationExecutionReceipt | None = None
 
     @model_validator(mode='after')
     def validate_score_payload(self) -> Self:
         receipt = self.receipt
+        action = self.clinical_action
         score = self.clinical_score
         isolation_receipt = self.isolation_receipt
         if isolation_receipt is None:
@@ -471,6 +473,18 @@ class ModelBenchEvaluationRecord(StrictModel):
                 raise ValueError('ModelBench isolation receipt hash does not match its run receipt')
             if isolation_receipt.run_id != receipt.run_id or isolation_receipt.episode_id != receipt.episode_id:
                 raise ValueError('ModelBench isolation receipt run identity does not match its run receipt')
+        if receipt.validated_action_sha256 is None:
+            if action is not None:
+                raise ValueError('ModelBench record cannot attach an action without a validated-action receipt hash')
+        else:
+            if action is None:
+                raise ValueError('ModelBench record is missing its validated clinical action')
+            if receipt.validated_action_sha256 != sha256_json(action):
+                raise ValueError('ModelBench clinical action hash does not match its run receipt')
+            if action.episode_id != receipt.episode_id:
+                raise ValueError('ModelBench clinical action episode does not match its run receipt')
+            if action.manifest_sha256 != receipt.episode_manifest_sha256:
+                raise ValueError('ModelBench clinical action manifest does not match its run receipt')
         if receipt.status != ModelBenchRunStatus.SUCCESS:
             if score is not None:
                 raise ValueError('unsuccessful ModelBench evaluation records cannot carry a score payload')

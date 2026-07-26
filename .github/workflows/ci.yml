@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+
+      - name: Install pinned development environment
+        run: |
+          python -m pip install -r requirements-dev.lock
+          python -m pip install --no-deps -e .
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Type-check production sources
+        run: ty check src/simreplay
+
+      - name: Run tests
+        run: pytest -q
+
+      - name: Build wheel
+        run: python -m pip wheel --no-deps --wheel-dir dist .
+
+      - name: Verify release-wheel contents
+        run: python scripts/verify_release_wheel.py dist/*.whl
+
+      - name: Verify clean wheel installation
+        run: |
+          python -m venv /tmp/simreplay-wheel-verify
+          /tmp/simreplay-wheel-verify/bin/python -m pip install dist/*.whl
+          cd /tmp
+          /tmp/simreplay-wheel-verify/bin/python - <<'PY'
+          from simreplay.cimmsim_task_schema import (
+              build_cimmsim_open_set_task_bank_manifest,
+              load_verified_cimmsim_fasta_artifacts,
+          )
+          from simreplay.cimmsim_task_schema import build_cimmsim_open_set_development_task
+          from simreplay.clinical_cohort import development_simtrial_design_descriptor
+          from simreplay.modelbench_registry_anchors import load_registry_scale_anchor_bank
+          from simreplay.modelbench_suite import build_modelbench_conformance_suite, build_modelbench_development_suite
+
+          registry = load_registry_scale_anchor_bank()
+          assert len(registry.entries) == 42
+          task = build_cimmsim_open_set_development_task()
+          assert len(load_verified_cimmsim_fasta_artifacts(task)) == 1
+          assert build_cimmsim_open_set_task_bank_manifest().task_count == 50
+          descriptor = development_simtrial_design_descriptor("0" * 64)
+          assert build_modelbench_conformance_suite(engine_descriptor=descriptor).manifest.episode_count == 5
+          assert build_modelbench_development_suite(engine_descriptor=descriptor).manifest.episode_count == 200
+          PY
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: simreplay-wheel-${{ github.sha }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 14

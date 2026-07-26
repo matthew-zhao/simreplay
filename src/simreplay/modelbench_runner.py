@@ -1,4 +1,4 @@
-"""Local model-in-the-loop execution for transparent ModelBench V0 tiers."""
+"""Local model-in-the-loop execution for transparent ModelBench V1 tiers."""
 
 from __future__ import annotations
 
@@ -8,21 +8,19 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol, cast
 
 from pydantic import ValidationError
 
-from simreplay.adapters.simtrial_design import SimtrialDesignAdapter
 from simreplay.canonical import sha256_bytes, sha256_file, sha256_json
-from simreplay.clinical_design import ClinicalDesignEvaluator, validate_clinical_action
+from simreplay.clinical_action_evaluator import (
+    ClinicalEvaluationAdapter,
+    evaluate_clinical_action_against_frozen_bank,
+)
+from simreplay.clinical_design import validate_clinical_action
 from simreplay.clinical_design_schema import (
     ClinicalDesignAction,
-    ClinicalDesignBundle,
-    ClinicalDesignEngineOutput,
     ClinicalDesignScore,
 )
-from simreplay.clinical_sharded_run import run_sharded_clinical_evaluation
-from simreplay.clinical_sharding import build_clinical_shard_plan
 from simreplay.engine import deterministic_environment, resolve_executable, run_process
 from simreplay.modelbench_clinical import ModelBenchClinicalEpisode
 from simreplay.modelbench_harness import (
@@ -59,18 +57,6 @@ from simreplay.modelbench_schema import (
     ModelBenchTokenUsage,
 )
 from simreplay.modelbench_suite import GeneratedModelBenchSuite, modelbench_system_protocol
-from simreplay.schema import EngineExecution, RunStatus
-
-
-class ClinicalEvaluationAdapter(Protocol):
-    def evaluate(
-        self,
-        *,
-        run_id: str,
-        bundle: ClinicalDesignBundle,
-        action: ClinicalDesignAction,
-        workspace: Path,
-    ) -> EngineExecution: ...
 
 
 @dataclass(frozen=True)
@@ -87,6 +73,7 @@ class ModelBenchEpisodeRun:
 
         return ModelBenchEvaluationRecord(
             receipt=self.receipt,
+            clinical_action=self.action,
             clinical_score=self.score,
             isolation_receipt=self.isolation_receipt,
         )
@@ -398,39 +385,16 @@ def run_local_modelbench_episode(
 
     action_sha256 = sha256_json(action)
     try:
-        bank = episode.cohort.bundle.private_bank
-        if bank is None:
-            raise ValueError('ModelBench evaluator lost its private clinical bank')
-        if len(bank.replications) > shard_size:
-            if not hasattr(evaluator_adapter, 'evaluate_shard'):
-                raise ValueError('selected evaluator does not support required sharded execution')
-            plan = build_clinical_shard_plan(
-                episode.cohort.bundle,
-                maximum_replications_per_shard=shard_size,
-            )
-            execution = run_sharded_clinical_evaluation(
-                adapter=cast(SimtrialDesignAdapter, evaluator_adapter),
-                bundle=episode.cohort.bundle,
-                action=action,
-                plan=plan,
-                workspace=evaluator_workspace,
-                maximum_workers=maximum_workers,
-            )
-            output = execution.aggregate_output
-        else:
-            engine_execution = evaluator_adapter.evaluate(
-                run_id=f'{run_id}-simulator',
-                bundle=episode.cohort.bundle,
-                action=action,
-                workspace=evaluator_workspace,
-            )
-            if (
-                engine_execution.run_receipt.status != RunStatus.SUCCESS
-                or engine_execution.canonical_output_json is None
-            ):
-                raise RuntimeError('clinical simulator execution failed and must be retried')
-            output = ClinicalDesignEngineOutput.model_validate_json(engine_execution.canonical_output_json)
-        score = ClinicalDesignEvaluator(episode.cohort.bundle).score(action, output)
+        evaluation = evaluate_clinical_action_against_frozen_bank(
+            run_id=run_id,
+            bundle=episode.cohort.bundle,
+            action=action,
+            evaluator_adapter=evaluator_adapter,
+            workspace=evaluator_workspace,
+            shard_size=shard_size,
+            maximum_workers=maximum_workers,
+        )
+        score = evaluation.score
     except Exception as error:
         receipt = ModelBenchRunReceipt.model_validate(
             {
