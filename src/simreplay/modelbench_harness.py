@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import enum
 import json
+import math
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Literal, Protocol, Self, TypeAlias, cast
@@ -20,6 +21,7 @@ from simreplay.schema import StrictModel
 
 MODELBENCH_HARNESS_SCHEMA_VERSION = 'simreplay.modelbench-harness.v0.1'
 _EMPTY_CLAUDE_MCP_CONFIG = '{"mcpServers":{}}'
+_MAX_JSON_NESTING_DEPTH = 128
 
 
 class HarnessKind(str, enum.Enum):
@@ -428,7 +430,7 @@ class ScriptedHarnessAdapter:
 
     def __init__(
         self,
-        script: Script | Mapping[str, JsonValue] | str,
+        script: Script | ScriptValue,
         *,
         resolved_model: str = 'scripted-model',
     ) -> None:
@@ -437,7 +439,7 @@ class ScriptedHarnessAdapter:
         if callable(script):
             self._script: Script = cast(Script, script)
         else:
-            scripted_value = cast(Mapping[str, JsonValue] | str, script)
+            scripted_value = cast(ScriptValue, script)
             self._script = lambda _request: scripted_value
         self._resolved_model = resolved_model
 
@@ -666,10 +668,14 @@ def _parse_exact_json_object(response: str | None) -> dict[str, JsonValue]:
             parse_constant=_reject_non_finite_json,
             object_pairs_hook=_reject_duplicate_json_keys,
         )
-    except (json.JSONDecodeError, ValueError) as error:
+    except (json.JSONDecodeError, RecursionError, UnicodeError, ValueError) as error:
         raise ValueError('harness final response must be exactly one JSON object') from error
     if not isinstance(decoded, dict):
         raise ValueError('harness final response must be a JSON object')
+    try:
+        _require_finite_json_numbers(decoded)
+    except ValueError as error:
+        raise ValueError('harness final response must be exactly one JSON object') from error
     return cast(dict[str, JsonValue], decoded)
 
 
@@ -684,6 +690,7 @@ def _action_schema_argument(path: Path) -> str:
         raise ValueError('action schema must be one finite JSON object') from error
     if not isinstance(decoded, dict):
         raise ValueError('action schema must be a JSON object')
+    _require_finite_json_numbers(decoded)
     return json.dumps(decoded, allow_nan=False, sort_keys=True, separators=(',', ':'))
 
 
@@ -698,6 +705,20 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, JsonValue]]) -> dict[str,
             raise ValueError(f'duplicate JSON key is forbidden: {key}')
         result[key] = value
     return result
+
+
+def _require_finite_json_numbers(value: JsonValue) -> None:
+    pending: list[tuple[JsonValue, int]] = [(value, 0)]
+    while pending:
+        current, depth = pending.pop()
+        if depth > _MAX_JSON_NESTING_DEPTH:
+            raise ValueError('JSON nesting depth exceeds the input limit')
+        if isinstance(current, float) and not math.isfinite(current):
+            raise ValueError('non-finite JSON number is forbidden')
+        if isinstance(current, dict):
+            pending.extend((nested, depth + 1) for nested in current.values())
+        elif isinstance(current, list):
+            pending.extend((nested, depth + 1) for nested in current)
 
 
 def _bounded_failure_detail(stderr: str, exit_code: int | None) -> str:

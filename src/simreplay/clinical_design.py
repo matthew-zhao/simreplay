@@ -491,10 +491,16 @@ def _binomial_interval(
     denominator = 1.0 + z_squared / trials
     center = (estimate + z_squared / (2.0 * trials)) / denominator
     half_width = z * math.sqrt(estimate * (1.0 - estimate) / trials + z_squared / (4.0 * trials * trials)) / denominator
+    # Floating-point evaluation at the exact 0/1 boundaries can otherwise
+    # produce, for example, an upper bound of 0.9999999999999999 when the
+    # estimate is exactly 1.0. Preserve the mathematical containment invariant
+    # explicitly before constructing the strict schema.
+    lower = min(estimate, max(0.0, center - half_width))
+    upper = max(estimate, min(1.0, center + half_width))
     return ClinicalMonteCarloInterval(
         estimate=estimate,
-        lower_one_sided_95=max(0.0, center - half_width),
-        upper_one_sided_95=min(1.0, center + half_width),
+        lower_one_sided_95=lower,
+        upper_one_sided_95=upper,
     )
 
 
