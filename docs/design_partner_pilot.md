@@ -13,12 +13,16 @@ Its context of use is deliberately narrow:
 It is not an official leaderboard, regulatory validation, evidence that a vaccine is safe or
 effective, or a test of the full vaccine-development lifecycle.
 
-**Current readiness:** the research-preview repository now implements the minimal action-level
-`ClinicalDesignAction` search, shared frozen-bank evaluator, private transcript, redacted local
-receipt, and cumulative query-ledger contracts required for a development dry run. Partner
-execution is still not authorized by this document alone: the operator must complete the opt-in
-pinned-`simtrial` dry run, malformed-input conformance corpus, untouched-bank confirmation path,
-and expert protocol freeze first.
+The operational templates for recruiting, freezing, running, and reviewing the first study are in
+the [design-partner pilot kit](pilot/README.md).
+
+**Current readiness:** the research-preview repository implements the deterministic 5+20
+operational rehearsal, malformed-input conformance corpus, action-level `ClinicalDesignAction`
+search, cumulative query ledger, single-use untouched-bank confirmation, private/redacted
+artifacts, and the controller-side nuisance-pair audit. These mechanisms deliberately do not make
+the pilot ready by themselves. Partner execution remains blocked whenever a confirmation finding
+reproduces, until two real systems complete the nuisance audit, and until named experts and the
+filled protocol are frozen.
 
 ## Fixed pilot limits
 
@@ -185,10 +189,11 @@ a new benchmark version and requires both systems to rerun.
 - Schema validation and deterministic rescoring.
 - Paired comparison and anchor-cluster bootstrap analysis.
 - Receipt and digest verification.
-- Action-level valid-action attacks, private transcript redaction, and cumulative query accounting
-  (implemented for development dry runs).
-- Malformed-input dispatch tests, untouched-bank confirmation, and paired model-level nuisance
-  audits (required before partner execution; not yet complete).
+- Action-level valid-action attacks, private transcript redaction, cumulative query accounting,
+  and crash-safe single-use untouched-bank confirmation (implemented for development dry runs).
+- Malformed-input dispatch tests across all five conformance episodes (implemented).
+- Private paired model-level nuisance preparation and evaluation (implemented); fresh `O/R/N`
+  model invocations still require the two frozen pilot systems and controller integration.
 - Expert-packet anonymization/randomization and response ingestion.
 - Standard report tables.
 

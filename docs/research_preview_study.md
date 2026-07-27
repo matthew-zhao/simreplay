@@ -3,6 +3,9 @@
 This is the smallest reproducible ModelBench study worth publishing. It compares one partner
 system with one frozen reference system; it is not a public leaderboard.
 
+For a partner-operated version of this study, use the freeze, intake, nuisance-audit, and expert
+templates in the [design-partner pilot kit](pilot/README.md).
+
 ## Freeze the systems
 
 Copy

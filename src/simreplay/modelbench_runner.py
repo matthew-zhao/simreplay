@@ -9,14 +9,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import ValidationError
-
 from simreplay.canonical import sha256_bytes, sha256_file, sha256_json
 from simreplay.clinical_action_evaluator import (
     ClinicalEvaluationAdapter,
     evaluate_clinical_action_against_frozen_bank,
 )
-from simreplay.clinical_design import validate_clinical_action
 from simreplay.clinical_design_schema import (
     ClinicalDesignAction,
     ClinicalDesignScore,
@@ -34,6 +31,7 @@ from simreplay.modelbench_harness import (
     HarnessRunStatus,
     ModelHarnessAdapter,
 )
+from simreplay.modelbench_ingress import validate_raw_modelbench_clinical_action
 from simreplay.modelbench_isolation import (
     DockerIsolatedHarnessExecutor,
     DockerIsolationContract,
@@ -361,9 +359,12 @@ def run_local_modelbench_episode(
     assert harness_result.raw_submission is not None
     raw_submission_sha256 = sha256_bytes(harness_result.raw_submission.encode('utf-8'))
     try:
-        action = ClinicalDesignAction.model_validate(harness_result.action)
-        validate_clinical_action(episode.cohort.bundle, action)
-    except (ValidationError, ValueError) as error:
+        action = validate_raw_modelbench_clinical_action(
+            raw_submission=harness_result.raw_submission,
+            bundle=episode.cohort.bundle,
+            adapter_action=harness_result.action,
+        )
+    except ValueError as error:
         receipt = ModelBenchRunReceipt.model_validate(
             {
                 **common,

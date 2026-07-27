@@ -175,11 +175,29 @@ must block further queries until an operator reconciles it.
 
 ### Honest V0 scope
 
-The V0 action adapter does **not** yet provide a nuisance-twin or independently implemented
-simulator shadow. Testing nuisance sensitivity requires rerunning the model on paired,
-latent-equivalent observations and comparing the resulting actions; replaying one already-fixed
-action cannot establish that property. Findings selected adaptively on one finite bank also require
-confirmation on an untouched bank before they support comparative or training claims.
+The V0 action adapter does **not** provide an independently implemented simulator
+shadow. Nuisance sensitivity is implemented as a separate controller-side audit
+that reruns both model-and-harness systems on paired, latent-equivalent
+observations; replaying one already-fixed action cannot establish that
+property. Findings selected adaptively on one finite bank also require
+confirmation on an untouched bank before they support comparative or training
+claims.
+
+The operational confirmation path is split into two commands. The first
+freezes the complete selected batch against a separately derived
+release-candidate bank and binds a caller-supplied witness artifact. The
+second validates the frozen plan, irreversibly consumes that bank, executes
+the whole batch without intermediate feedback, and emits only a redacted gate
+receipt:
+
+```bash
+simreplay clinical-action-confirmation-prepare --help
+simreplay clinical-action-confirmation-execute --help
+```
+
+A crash after consumption permanently retires the bank. A reproduced finding
+returns exit code `4` and blocks comparative claims; it is not converted into
+a favorable benchmark result.
 
 ## Safe RL integration
 

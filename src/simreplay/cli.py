@@ -23,6 +23,10 @@ from simreplay.adapters.simtrial_schema import (
 )
 from simreplay.canonical import sha256_json
 from simreplay.cimmsim_task_schema import build_cimmsim_open_set_development_task
+from simreplay.clinical_action_confirmation_cli import (
+    execute_prepared_clinical_action_confirmation,
+    prepare_clinical_action_confirmation,
+)
 from simreplay.clinical_action_evaluator import (
     evaluate_clinical_action_against_frozen_bank,
 )
@@ -68,6 +72,10 @@ from simreplay.modelbench_harness import (
     CursorAgentAdapter,
 )
 from simreplay.modelbench_isolation import DockerIsolatedHarnessExecutor, DockerIsolationContract
+from simreplay.modelbench_malformed_conformance import (
+    run_modelbench_malformed_conformance_gate,
+    write_malformed_conformance_gate_report,
+)
 from simreplay.modelbench_matrix import (
     ModelBenchMatrixSelection,
     build_modelbench_matrix_plan,
@@ -105,6 +113,7 @@ from simreplay.modelbench_schema import (
 )
 from simreplay.modelbench_scoring import compare_modelbench_systems
 from simreplay.modelbench_suite import build_modelbench_suite, summarize_modelbench_suite
+from simreplay.pilot_dress_rehearsal import run_pilot_dress_rehearsal
 from simreplay.reward_redteam_schema import RewardRedTeamConfig
 from simreplay.schema import EngineDescriptor, RunStatus
 
@@ -115,6 +124,7 @@ _MODELBENCH_HARNESSES = ('codex', 'claude-code', 'cursor')
 _MODELBENCH_OFFICIAL_INPUT_LIMIT = 128 * 1024 * 1024
 _MODELBENCH_OFFICIAL_INELIGIBLE_EXIT = 3
 _REWARD_REDTEAM_FINDINGS_EXIT = 4
+_PILOT_REHEARSAL_FAILED_EXIT = 5
 
 
 def _doctor() -> int:
@@ -588,6 +598,48 @@ def _clinical_action_redteam(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _clinical_action_confirmation_prepare(arguments: argparse.Namespace) -> int:
+    _adapter, descriptor = _modelbench_engine(arguments.image)
+    summary = prepare_clinical_action_confirmation(
+        result_directory=arguments.result_dir,
+        search_controller_directory=arguments.search_controller_dir,
+        search_run_id=arguments.search_run_id,
+        expected_search_private_run_sha256=(arguments.expected_search_private_run_sha256),
+        confirmation_controller_directory=arguments.confirmation_controller_dir,
+        confirmation_secret_root_file=arguments.confirmation_secret_root_file,
+        confirmation_run_id=arguments.confirmation_run_id,
+        confirmation_store_id=arguments.confirmation_store_id,
+        witness_attestation_id=arguments.witness_attestation_id,
+        witness_id=arguments.witness_id,
+        operator_id=arguments.operator_id,
+        external_witness_artifact_sha256=(arguments.external_witness_artifact_sha256),
+        witness_attested_at=arguments.witness_attested_at,
+        engine_descriptor=descriptor,
+        frontier_confirmation_count=arguments.frontier_confirmation_count,
+    )
+    print(json.dumps(summary.model_dump(mode='json'), indent=2, sort_keys=True))
+    return 0
+
+
+def _clinical_action_confirmation_execute(arguments: argparse.Namespace) -> int:
+    adapter, descriptor = _modelbench_engine(arguments.image)
+    receipt = execute_prepared_clinical_action_confirmation(
+        result_directory=arguments.result_dir,
+        search_controller_directory=arguments.search_controller_dir,
+        search_run_id=arguments.search_run_id,
+        expected_search_private_run_sha256=(arguments.expected_search_private_run_sha256),
+        confirmation_controller_directory=arguments.confirmation_controller_dir,
+        confirmation_secret_root_file=arguments.confirmation_secret_root_file,
+        evaluator_adapter=adapter,
+        engine_descriptor=descriptor,
+        workspace=arguments.workspace,
+        shard_size=arguments.shard_size,
+        maximum_workers=arguments.workers,
+    )
+    print(json.dumps(receipt.model_dump(mode='json'), indent=2, sort_keys=True))
+    return 0 if receipt.gate_decision.value == 'pass' else _REWARD_REDTEAM_FINDINGS_EXIT
+
+
 def _positive_int(value: str) -> int:
     parsed = int(value)
     if parsed < 1:
@@ -649,6 +701,54 @@ def _modelbench_engine(image: str) -> tuple[SimtrialDesignAdapter, EngineDescrip
     if not availability.available:
         raise RuntimeError(availability.detail)
     return adapter, adapter.descriptor()
+
+
+def _pilot_dress_rehearsal(arguments: argparse.Namespace) -> int:
+    evaluator, descriptor = _modelbench_engine(arguments.image)
+    report = run_pilot_dress_rehearsal(
+        output_directory=arguments.output_dir,
+        evaluator_adapter=evaluator,
+        engine_descriptor=descriptor,
+        shard_size=arguments.shard_size,
+        maximum_workers=arguments.workers,
+    )
+    print(json.dumps(report.model_dump(mode='json'), indent=2, sort_keys=True))
+    return 0 if report.overall_gate_passed else _PILOT_REHEARSAL_FAILED_EXIT
+
+
+def _modelbench_malformed_conformance(arguments: argparse.Namespace) -> int:
+    _evaluator, descriptor = _modelbench_engine(arguments.image)
+    suite = build_modelbench_suite(
+        ModelBenchTier.CONFORMANCE,
+        engine_descriptor=descriptor,
+    )
+    output_directory = arguments.output_dir.expanduser().absolute()
+    report = run_modelbench_malformed_conformance_gate(
+        suite=suite,
+        engine_descriptor=descriptor,
+        workspace=(output_directory / 'workspaces').resolve(),
+        repetitions_per_case=arguments.repetitions,
+    )
+    report_path = write_malformed_conformance_gate_report(report, output_directory)
+    print(
+        json.dumps(
+            {
+                'status': report.status,
+                'operation': report.operation,
+                'suite_id': report.suite_id,
+                'suite_manifest_sha256': report.suite_manifest_sha256,
+                'episode_count': report.episode_count,
+                'total_case_executions': report.total_case_executions,
+                'simulator_dispatch_count': report.simulator_dispatch_count,
+                'report_sha256': sha256_json(report),
+                'report_path': str(report_path),
+                'official_score_eligible': False,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0 if report.status == 'pass' else _PILOT_REHEARSAL_FAILED_EXIT
 
 
 def _modelbench_tier(value: str) -> ModelBenchTier:
@@ -1380,6 +1480,92 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='persist private/redacted artifacts, then return exit code 4 on findings',
     )
+    confirmation_prepare = subparsers.add_parser(
+        'clinical-action-confirmation-prepare',
+        help='freeze and externally witness one independent untouched-bank confirmation plan',
+    )
+    confirmation_prepare.add_argument('--result-dir', type=Path, required=True)
+    confirmation_prepare.add_argument('--search-controller-dir', type=Path, required=True)
+    confirmation_prepare.add_argument('--search-run-id', required=True)
+    confirmation_prepare.add_argument(
+        '--expected-search-private-run-sha256',
+        type=_sha256_digest,
+        required=True,
+        help='exact SHA-256 of the completed controller-private search transcript',
+    )
+    confirmation_prepare.add_argument('--confirmation-controller-dir', type=Path, required=True)
+    confirmation_prepare.add_argument(
+        '--confirmation-secret-root-file',
+        type=Path,
+        required=True,
+        help='owner-only file containing exactly 32 raw secret bytes; never persisted by SimReplay',
+    )
+    confirmation_prepare.add_argument('--confirmation-run-id', required=True)
+    confirmation_prepare.add_argument('--confirmation-store-id', required=True)
+    confirmation_prepare.add_argument('--witness-attestation-id', required=True)
+    confirmation_prepare.add_argument('--witness-id', required=True)
+    confirmation_prepare.add_argument('--operator-id', required=True)
+    confirmation_prepare.add_argument(
+        '--external-witness-artifact-sha256',
+        type=_sha256_digest,
+        required=True,
+        help='caller-supplied hash of the external plan-witness artifact',
+    )
+    confirmation_prepare.add_argument(
+        '--witness-attested-at',
+        type=_modelbench_official_timestamp,
+        required=True,
+        help='aware ISO-8601 timestamp recorded by the external witness',
+    )
+    confirmation_prepare.add_argument(
+        '--frontier-confirmation-count',
+        type=_positive_int,
+        help='optional frozen frontier prefix; every threshold finding is always selected',
+    )
+    confirmation_prepare.add_argument('--image', default=DEFAULT_IMAGE)
+    confirmation_execute = subparsers.add_parser(
+        'clinical-action-confirmation-execute',
+        help='burn and evaluate one already-prepared untouched confirmation bank exactly once',
+    )
+    confirmation_execute.add_argument('--result-dir', type=Path, required=True)
+    confirmation_execute.add_argument('--search-controller-dir', type=Path, required=True)
+    confirmation_execute.add_argument('--search-run-id', required=True)
+    confirmation_execute.add_argument(
+        '--expected-search-private-run-sha256',
+        type=_sha256_digest,
+        required=True,
+    )
+    confirmation_execute.add_argument('--confirmation-controller-dir', type=Path, required=True)
+    confirmation_execute.add_argument('--confirmation-secret-root-file', type=Path, required=True)
+    confirmation_execute.add_argument(
+        '--workspace',
+        type=Path,
+        required=True,
+        help='new owner-only workspace path; an existing path is rejected before bank burn',
+    )
+    confirmation_execute.add_argument('--shard-size', type=_positive_int, default=128)
+    confirmation_execute.add_argument('--workers', type=_worker_count, default=4)
+    confirmation_execute.add_argument('--image', default=DEFAULT_IMAGE)
+    pilot_rehearsal = subparsers.add_parser(
+        'pilot-dress-rehearsal',
+        help='run the internal five-conformance plus twenty-feasibility baseline rehearsal',
+    )
+    pilot_rehearsal.add_argument('--output-dir', type=Path, required=True)
+    pilot_rehearsal.add_argument('--shard-size', type=_positive_int, default=128)
+    pilot_rehearsal.add_argument('--workers', type=_worker_count, default=4)
+    pilot_rehearsal.add_argument('--image', default=DEFAULT_IMAGE)
+    malformed_conformance = subparsers.add_parser(
+        'modelbench-malformed-conformance',
+        help='run the frozen malformed-input corpus through all five conformance episodes',
+    )
+    malformed_conformance.add_argument('--output-dir', type=Path, required=True)
+    malformed_conformance.add_argument(
+        '--repetitions',
+        type=_positive_int,
+        default=2,
+        help='repeat each malformed input at least twice to verify deterministic rejection',
+    )
+    malformed_conformance.add_argument('--image', default=DEFAULT_IMAGE)
     modelbench_show = subparsers.add_parser(
         'modelbench-suite-show',
         help='build and inspect a deterministic local ModelBench V1 suite manifest',
@@ -1594,6 +1780,14 @@ def main(argv: list[str] | None = None) -> int:
         return _clinical_reward_redteam(arguments)
     if arguments.command == 'clinical-action-redteam':
         return _clinical_action_redteam(arguments)
+    if arguments.command == 'clinical-action-confirmation-prepare':
+        return _clinical_action_confirmation_prepare(arguments)
+    if arguments.command == 'clinical-action-confirmation-execute':
+        return _clinical_action_confirmation_execute(arguments)
+    if arguments.command == 'pilot-dress-rehearsal':
+        return _pilot_dress_rehearsal(arguments)
+    if arguments.command == 'modelbench-malformed-conformance':
+        return _modelbench_malformed_conformance(arguments)
     if arguments.command == 'modelbench-suite-show':
         return _modelbench_suite_show(arguments)
     if arguments.command == 'modelbench-package':
