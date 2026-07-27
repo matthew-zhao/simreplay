@@ -1,7 +1,20 @@
 import sys
 from pathlib import Path
 
-from simreplay.engine import run_process
+from simreplay.engine import resolve_executable, run_process
+
+
+def test_resolve_executable_preserves_selected_shim_path(tmp_path: Path, monkeypatch) -> None:
+    executable = tmp_path / 'executable'
+    executable.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+    executable.chmod(0o755)
+    shim_directory = tmp_path / 'shims'
+    shim_directory.mkdir()
+    shim = shim_directory / 'example'
+    shim.symlink_to(executable)
+    monkeypatch.setenv('PATH', str(shim_directory))
+
+    assert resolve_executable('example') == shim
 
 
 def test_bounded_process_runner_does_not_use_shell(tmp_path: Path) -> None:

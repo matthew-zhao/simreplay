@@ -114,6 +114,32 @@ def test_plan_has_no_worker_default_route_dns_or_host_mount_escape(tmp_path: Pat
     assert contract.official_score_eligible is False
 
 
+def test_plan_preserves_executable_shim_symlink(tmp_path: Path) -> None:
+    public = (tmp_path / 'public').resolve()
+    output = (tmp_path / 'output').resolve()
+    public.mkdir()
+    output.mkdir()
+    executable = tmp_path / 'mise'
+    executable.touch()
+    docker_shim = tmp_path / 'docker'
+    docker_shim.symlink_to(executable)
+    request, harness_plan = _request_and_plan(public)
+    contract = _contract()
+
+    executor = DockerIsolatedHarnessExecutor(contract, docker_executable=docker_shim)
+    plan = build_docker_isolation_plan(
+        contract=contract,
+        harness_plan=harness_plan,
+        request=request,
+        docker_executable=docker_shim,
+        public_input=public,
+        private_output=output,
+    )
+
+    assert executor.docker_executable == docker_shim.absolute()
+    assert plan.network_create_argv[0] == str(docker_shim.absolute())
+
+
 @pytest.mark.parametrize(
     'name',
     ('HOME', 'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'DOCKER_HOST'),

@@ -221,7 +221,7 @@ class DockerIsolatedHarnessExecutor:
         worker_environment: Mapping[str, str] | None = None,
     ) -> None:
         self.contract = contract
-        self.docker_executable = docker_executable.resolve()
+        self.docker_executable = docker_executable.absolute()
         self.worker_environment = dict(worker_environment or {})
         _validate_environment_names(tuple(self.worker_environment))
         if tuple(sorted(self.worker_environment)) != self.contract.worker_environment_names:
@@ -388,7 +388,7 @@ def build_docker_isolation_plan(
     to the trusted Docker client process at execution time.
     """
 
-    docker = docker_executable.resolve()
+    docker = docker_executable.absolute()
     public = public_input.resolve()
     output = private_output.resolve()
     if not docker.is_absolute() or not public.is_absolute() or not output.is_absolute():
