@@ -194,6 +194,36 @@ def test_score_rejects_interval_metric_and_operating_target_inconsistency() -> N
         ClinicalDesignScore.model_validate(target_payload)
 
 
+@pytest.mark.parametrize(
+    ('schema_version', 'reward_version'),
+    [
+        (
+            'simreplay.clinical-design-score.v0.2',
+            'simreplay.clinical-design-reward.v0.3',
+        ),
+        (
+            'simreplay.clinical-design-score.v0.3',
+            'simreplay.clinical-design-reward.v0.2',
+        ),
+    ],
+)
+def test_score_rejects_mismatched_score_and_reward_versions(
+    schema_version: str,
+    reward_version: str,
+) -> None:
+    cohort = _cohort()
+    score = ClinicalDesignEvaluator(cohort.bundle).score(
+        cohort.reference_action,
+        _perfect_output(cohort),
+    )
+    payload = score.model_dump(mode='python')
+    payload['schema_version'] = schema_version
+    payload['reward_version'] = reward_version
+
+    with pytest.raises(ValidationError, match='matching pair'):
+        ClinicalDesignScore.model_validate(payload)
+
+
 def test_balanced_resource_mixture_penalizes_null_and_harm_resource_gaming() -> None:
     cohort = _cohort()
     analyses = list(cohort.reference_action.analyses)

@@ -187,7 +187,7 @@ def test_reviewed_family_fingerprint_binds_grid_generator_reward_and_engine(
     assert calibration_grid['variants'] == tuple(variant.model_dump(mode='json') for variant in CALIBRATION_VARIANTS)
     clinical_reward = lineage['clinical_reward']
     assert _is_object_mapping(clinical_reward)
-    assert clinical_reward['reward_version'] == 'simreplay.clinical-design-reward.v0.2'
+    assert clinical_reward['reward_version'] == 'simreplay.clinical-design-reward.v0.3'
     assert lineage['engine_descriptor'] == descriptor.model_dump(mode='json')
     generator_implementation = lineage['generator_implementation']
     assert _is_object_mapping(generator_implementation)

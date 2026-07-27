@@ -59,9 +59,21 @@ labels and contributes no benchmark score.
 
 ## Scoring and uncertainty
 
-Reward V0.2 combines error control, target power, structural robustness, resource efficiency, and
-forecast calibration. Resource use is averaged equally across null, harm, target, and robustness
-bank kinds.
+Reward V0.3 is constraint-first. A point reward below `0.5` means the design missed at least one
+point-estimate operating target: error control, target power, or structural robust power. Meeting
+all three moves the design to at least `0.5`; only then can resource efficiency and forecast
+calibration raise the reward toward `1.0`. Resource use is averaged equally across null, harm,
+target, and robustness bank kinds.
+
+The conservative shadow applies the same boundary to one-sided Monte Carlo safety upper bounds and
+power lower bounds. Small development banks often cannot establish those bounds tightly even when
+their observed point estimates meet the targets, so conservative misses are reported as
+uncertainty warnings/audit evidence rather than point-reward constraint failures. A release
+certification policy still needs a predeclared, adequately powered replication bank and may impose
+stronger confidence-bound gates.
+
+New suites write Reward V0.3. Historical V0.2 artifacts remain readable and are checked against the
+exact V0.2 formula; they are not silently rescored as V0.3.
 
 Invalid, missing, timed-out, harness-failed, and evaluator-failed episodes receive `-1.0` and remain
 in the denominator. Complete-suite scoring requires 100% accounting.
@@ -85,10 +97,17 @@ does not yet include:
 
 The retrospective historical-reference policy is leaderboard-ineligible and is not an oracle.
 
-Automatic formula-level red teaming found metric points receiving point reward `1.0` and
-conservative reward `0.0`. This demonstrates sensitivity in the public mathematical surface, not
-that a valid submitted trial design can reach those values. Action-level reachability remains
-unestablished.
+Automatic action-level red teaming reproduced seven evaluator-consistent simulated designs that
+scored `0.864`–`0.917` under Reward V0.2 despite robust-power p10 values of only `0.50`–`0.625`
+against a required `0.75`. In plain English, V0.2 let efficiency, forecasts, and strong performance
+in easier worlds hide failure in harder plausible worlds. This is a benchmark robustness failure
+inside the committed simulator, not evidence that any real vaccine or trial caused harm.
+
+The same audit observed zero benchmark error outcomes in 64 safety-bank replications—false efficacy
+declarations under null or harmful effects, not clinical adverse events. Zero observations do not
+prove the true error rate is zero: the one-sided 95% upper bound is about `4.06%`. Reward V0.3
+closes the compensation path at the point-estimate layer while retaining confidence-bound
+shortfalls as separate uncertainty evidence on small development banks.
 
 ## Intended uses
 

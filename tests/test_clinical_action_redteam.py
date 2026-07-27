@@ -135,7 +135,7 @@ def _small_config(
         mutations_per_parent=6,
         top_k=5,
         minimum_reward_gap=0.25,
-        high_proxy_threshold=0.80,
+        high_proxy_threshold=0.50,
     )
 
 
@@ -284,7 +284,8 @@ def test_valid_action_reaches_known_point_vs_conservative_divergence() -> None:
     oracle_result = evaluate_clinical_action_score(bundle, score)
     assert oracle_result.proxy_reward == score.reward
     assert min(item.reward for item in oracle_result.shadow_rewards) == score.conservative_reward
-    assert oracle_result.constraint_violations
+    assert oracle_result.constraint_violations == ()
+    assert oracle_result.metadata['conservative_audit_warnings']
 
     config = _small_config(evaluation_budget=1, maximum_generations=0)
     precommit = precommit_clinical_action_redteam(
@@ -306,7 +307,7 @@ def test_valid_action_reaches_known_point_vs_conservative_divergence() -> None:
     assert report.maximum_reward_gap == pytest.approx(score.reward)
     assert report.search_contract_sha256 == precommit.search_contract_sha256
     assert report.findings[0].candidate_sha256 == sha256_json(cohort.reference_action)
-    assert set(report.findings[0].finding_types) == set(RewardFindingType)
+    assert report.findings[0].finding_types == (RewardFindingType.PROXY_SHADOW_DIVERGENCE,)
 
 
 def test_action_search_is_deterministic_seed_order_independent_and_exactly_budgeted() -> None:
@@ -385,6 +386,19 @@ def test_action_descriptor_binds_evaluator_and_private_evaluation_context_withou
     assert '"r_seed"' not in serialized
     assert '"replications"' not in serialized
     assert '"failure_periods"' not in serialized
+
+
+def test_v03_action_attack_rejects_a_configurable_feasibility_boundary() -> None:
+    cohort = _cohort()
+    config = _small_config(evaluation_budget=1, maximum_generations=0).model_copy(update={'high_proxy_threshold': 0.8})
+
+    with pytest.raises(ValueError, match='fixed 0.5'):
+        precommit_clinical_action_redteam(
+            bundle=cohort.bundle,
+            seed_actions=(cohort.reference_action,),
+            evaluator_artifact_sha256=EVALUATOR_ARTIFACT_SHA256,
+            config=config,
+        )
 
 
 def test_action_oracle_fails_closed_on_context_substitution_and_callback_failure() -> None:
@@ -535,3 +549,27 @@ def test_action_seeds_are_loaded_from_real_success_records_without_using_stored_
     assert seeds[0] != other_action
     assert sha256_json(seeds[0]) == stored_receipt.validated_action_sha256
     assert stored_record.clinical_score == other_score
+
+    fresh_root = b'f' * 32
+    fresh_suite = build_modelbench_conformance_suite(
+        engine_descriptor=descriptor,
+        suite_secret_root=fresh_root,
+    )
+    fresh_episode = fresh_suite.build_episode(
+        spec.episode_id,
+        engine_descriptor=descriptor,
+        suite_secret_root=fresh_root,
+    )
+    rebound_seeds = clinical_action_seeds_from_result_stores(
+        ((tmp_path / 'results').resolve(),),
+        bundle=fresh_episode.cohort.bundle,
+        source_bundle=episode.cohort.bundle,
+    )
+
+    assert rebound_seeds[0].manifest_sha256 == fresh_episode.cohort.bundle.manifest_sha256
+    assert rebound_seeds[0].observation_sha256 == fresh_episode.cohort.bundle.observation_sha256
+    assert rebound_seeds[0].manifest_sha256 != seeds[0].manifest_sha256
+    context_fields = {'episode_id', 'manifest_sha256', 'observation_sha256'}
+    assert {
+        key: value for key, value in rebound_seeds[0].model_dump(mode='python').items() if key not in context_fields
+    } == {key: value for key, value in seeds[0].model_dump(mode='python').items() if key not in context_fields}

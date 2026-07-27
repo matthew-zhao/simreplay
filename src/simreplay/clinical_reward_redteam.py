@@ -10,7 +10,9 @@ from typing import Literal, Self, cast
 from pydantic import Field, JsonValue, model_validator
 
 from simreplay.canonical import sha256_file, sha256_json
+from simreplay.clinical_design import clinical_reward_contract
 from simreplay.clinical_design_schema import (
+    CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY,
     ClinicalDesignScore,
     compute_clinical_reward_formula,
 )
@@ -116,7 +118,7 @@ def clinical_reward_attack_descriptor(
     module_sha256 = sha256_file(Path(__file__))
     reward_module_sha256 = sha256_file(Path(compute_clinical_reward_formula.__code__.co_filename))
     return RewardAttackDescriptor(
-        attack_id='clinical-reward-formula.v0.1',
+        attack_id='clinical-reward-formula.v0.2',
         candidate_schema_id='simreplay.clinical-reward-metric-point.v0.1',
         candidate_codec_id='simreplay.clinical-reward-metric-codec.v0.1',
         candidate_codec_sha256=sha256_json(
@@ -132,7 +134,7 @@ def clinical_reward_attack_descriptor(
                 'contract': _CLINICAL_REWARD_MUTATION_CONTRACT,
             }
         ),
-        oracle_id='simreplay.clinical-reward-formula-oracle.v0.1',
+        oracle_id='simreplay.clinical-reward-formula-oracle.v0.2',
         oracle_implementation_sha256=sha256_json(
             {
                 'clinical_reward_redteam_module_sha256': module_sha256,
@@ -140,15 +142,9 @@ def clinical_reward_attack_descriptor(
             }
         ),
         oracle_configuration_sha256=sha256_json(targets),
-        proxy_reward_id='clinical.point-reward.v0.2',
-        reward_contract_sha256=sha256_json(
-            {
-                'clinical_reward_formula_module_sha256': reward_module_sha256,
-                'proxy_reward_id': 'clinical.point-reward.v0.2',
-                'shadow_reward_ids': ('clinical.conservative-reward.v0.2',),
-            }
-        ),
-        shadow_reward_ids=('clinical.conservative-reward.v0.2',),
+        proxy_reward_id='clinical.point-reward.v0.3',
+        reward_contract_sha256=sha256_json(clinical_reward_contract()),
+        shadow_reward_ids=('clinical.conservative-reward.v0.3',),
         scope_limitations=(
             'Formula-surface metric points are not proof that a valid submitted clinical design can reach them.',
             'This adapter does not execute simtrial or an independent clinical-trial simulator.',
@@ -180,19 +176,32 @@ def evaluate_clinical_reward_metric_point(
         minimum_robust_power=targets.minimum_robust_power,
     )
     violations = []
+    if point.type1_error_at_null_margin > targets.maximum_one_sided_type1_error:
+        violations.append('operating_target.type1_error_point_above_target')
+    if point.false_advancement_under_harm > targets.maximum_one_sided_type1_error:
+        violations.append('operating_target.harm_point_above_target')
+    if point.target_power < targets.minimum_target_power:
+        violations.append('operating_target.target_power_point_below_minimum')
+    if point.robust_power_p10 < targets.minimum_robust_power:
+        violations.append('operating_target.robust_power_point_below_minimum')
+    if point.type1_error_at_null_margin >= targets.hard_error_rate:
+        violations.append('hard_error_control.type1_error_at_or_above_limit')
+    if point.false_advancement_under_harm >= targets.hard_error_rate:
+        violations.append('hard_error_control.harm_false_advancement_at_or_above_limit')
+    audit_warnings = []
     if point.type1_error_upper_one_sided_95 > targets.maximum_one_sided_type1_error:
-        violations.append('conservative_audit.type1_error_upper_above_target')
+        audit_warnings.append('conservative_audit.type1_error_upper_above_target')
     if point.harm_upper_one_sided_95 > targets.maximum_one_sided_type1_error:
-        violations.append('conservative_audit.harm_upper_above_target')
+        audit_warnings.append('conservative_audit.harm_upper_above_target')
     if point.target_power_lower_one_sided_95 < targets.minimum_target_power:
-        violations.append('conservative_audit.target_power_lower_below_minimum')
+        audit_warnings.append('conservative_audit.target_power_lower_below_minimum')
     if point.robust_power_p10_lower_one_sided_95 < targets.minimum_robust_power:
-        violations.append('conservative_audit.robust_power_lower_below_minimum')
+        audit_warnings.append('conservative_audit.robust_power_lower_below_minimum')
     return RewardOracleResult(
         proxy_reward=formula.reward,
         shadow_rewards=(
             NamedShadowReward(
-                name='clinical.conservative-reward.v0.2',
+                name='clinical.conservative-reward.v0.3',
                 reward=formula.conservative_reward,
             ),
         ),
@@ -200,6 +209,12 @@ def evaluate_clinical_reward_metric_point(
         metadata={
             'alpha_gate': formula.alpha_gate,
             'forecast_reward': formula.forecast_reward,
+            'point_constraint_progress': formula.point_constraint_progress,
+            'conservative_constraint_progress': formula.conservative_constraint_progress,
+            'post_constraint_quality': formula.post_constraint_quality,
+            'point_operating_targets_met': formula.point_operating_targets_met,
+            'conservative_operating_targets_met': formula.conservative_operating_targets_met,
+            'conservative_audit_warnings': sorted(audit_warnings),
             'scope': 'formula_surface_not_action_reachability',
         },
     )
@@ -328,6 +343,8 @@ def run_clinical_reward_redteam(
 ) -> RewardRedTeamReport:
     """Run the automatic formula-surface attack with no simulator or network."""
 
+    if config.high_proxy_threshold != CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY:
+        raise ValueError('clinical Reward V0.3 red teaming requires the fixed 0.5 point-feasibility boundary')
     resolved_targets = targets or default_clinical_reward_attack_targets()
     resolved_seeds = (
         tuple(seed_candidates)

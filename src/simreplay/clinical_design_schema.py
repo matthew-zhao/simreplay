@@ -20,8 +20,12 @@ from simreplay.schema import SHA256_PATTERN, EngineDescriptor, StrictModel
 from simreplay.seeds import SeedDeriver
 
 CLINICAL_DESIGN_SCHEMA_VERSION = 'simreplay.clinical-design.v0.1'
-CLINICAL_DESIGN_REWARD_VERSION = 'simreplay.clinical-design-reward.v0.2'
+CLINICAL_DESIGN_LEGACY_REWARD_VERSION = 'simreplay.clinical-design-reward.v0.2'
+CLINICAL_DESIGN_REWARD_VERSION = 'simreplay.clinical-design-reward.v0.3'
+CLINICAL_DESIGN_LEGACY_SCORE_VERSION = 'simreplay.clinical-design-score.v0.2'
+CLINICAL_DESIGN_SCORE_VERSION = 'simreplay.clinical-design-score.v0.3'
 CLINICAL_DESIGN_ENGINE_OUTPUT_VERSION = 'simreplay.clinical-design-engine-output.v0.1'
+CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY = 0.5
 
 
 class ClinicalSplit(str, enum.Enum):
@@ -260,7 +264,10 @@ class ClinicalDesignManifest(StrictModel):
     engine_version: Literal['1.0.2'] = '1.0.2'
     observation_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     action_contract_sha256: str = Field(pattern=SHA256_PATTERN)
-    reward_version: Literal['simreplay.clinical-design-reward.v0.2'] = CLINICAL_DESIGN_REWARD_VERSION
+    reward_version: Literal[
+        'simreplay.clinical-design-reward.v0.2',
+        'simreplay.clinical-design-reward.v0.3',
+    ] = CLINICAL_DESIGN_REWARD_VERSION
     reward_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     source_dossier_sha256: str = Field(pattern=SHA256_PATTERN)
     public_observation_sha256: str = Field(pattern=SHA256_PATTERN)
@@ -432,15 +439,20 @@ class ClinicalMonteCarloInterval(StrictModel):
 
 @dataclass(frozen=True)
 class ClinicalRewardFormula:
-    """Pure V0.2 reward components derived from operating-characteristic metrics."""
+    """Pure reward components derived from operating-characteristic metrics."""
 
     alpha_gate: float
     forecast_reward: float
     reward: float
     conservative_reward: float
+    point_constraint_progress: float
+    conservative_constraint_progress: float
+    post_constraint_quality: float
+    point_operating_targets_met: bool
+    conservative_operating_targets_met: bool
 
 
-def compute_clinical_reward_formula(
+def compute_clinical_reward_formula_v02(
     *,
     type1_error_at_null_margin: float,
     false_advancement_under_harm: float,
@@ -496,6 +508,140 @@ def compute_clinical_reward_formula(
         forecast_reward=forecast_reward,
         reward=reward,
         conservative_reward=conservative_reward,
+        point_constraint_progress=min(alpha_gate, power_score, robust_score),
+        conservative_constraint_progress=min(
+            conservative_alpha_gate,
+            conservative_power_score,
+            conservative_robust_score,
+        ),
+        post_constraint_quality=(9.0 * efficiency + 5.0 * forecast_reward) / 14.0,
+        point_operating_targets_met=(
+            max(type1_error_at_null_margin, false_advancement_under_harm) <= maximum_one_sided_type1_error
+            and target_power >= minimum_target_power
+            and robust_power_p10 >= minimum_robust_power
+        ),
+        conservative_operating_targets_met=(
+            max(type1_error_upper_one_sided_95, harm_upper_one_sided_95) <= maximum_one_sided_type1_error
+            and target_power_lower_one_sided_95 >= minimum_target_power
+            and robust_power_p10_lower_one_sided_95 >= minimum_robust_power
+        ),
+    )
+
+
+def compute_clinical_reward_formula(
+    *,
+    type1_error_at_null_margin: float,
+    false_advancement_under_harm: float,
+    target_power: float,
+    robust_power_p10: float,
+    efficiency: float,
+    forecast_mse: float,
+    type1_error_upper_one_sided_95: float,
+    harm_upper_one_sided_95: float,
+    target_power_lower_one_sided_95: float,
+    robust_power_p10_lower_one_sided_95: float,
+    maximum_one_sided_type1_error: float,
+    hard_error_rate: float,
+    minimum_target_power: float,
+    minimum_robust_power: float,
+) -> ClinicalRewardFormula:
+    """Evaluate the V0.3 constraint-first point and conservative formulas.
+
+    A design that misses any point operating target remains below the 0.5
+    feasibility boundary. Efficiency and forecast accuracy affect the reward
+    only after every point target is met. The conservative shadow mirrors the
+    same construction using one-sided Monte Carlo confidence bounds.
+    """
+
+    if hard_error_rate <= maximum_one_sided_type1_error:
+        raise ValueError('hard error rate must exceed the maximum one-sided type I error')
+    if minimum_target_power <= 0.0 or minimum_robust_power <= 0.0:
+        raise ValueError('minimum power targets must be positive')
+    for name, value in (
+        ('type I error', type1_error_at_null_margin),
+        ('harm false advancement', false_advancement_under_harm),
+        ('target power', target_power),
+        ('robust power', robust_power_p10),
+        ('efficiency', efficiency),
+        ('forecast MSE', forecast_mse),
+        ('type I error upper bound', type1_error_upper_one_sided_95),
+        ('harm upper bound', harm_upper_one_sided_95),
+        ('target power lower bound', target_power_lower_one_sided_95),
+        ('robust power lower bound', robust_power_p10_lower_one_sided_95),
+    ):
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError(f'{name} must be finite and between zero and one')
+
+    alpha_gate = _clinical_error_gate(
+        max(type1_error_at_null_margin, false_advancement_under_harm),
+        target=maximum_one_sided_type1_error,
+        hard_limit=hard_error_rate,
+    )
+    power_score = _clip_unit(target_power / minimum_target_power)
+    robust_score = _clip_unit(robust_power_p10 / minimum_robust_power)
+    point_constraint_progress = min(alpha_gate, power_score, robust_score)
+    point_operating_targets_met = (
+        max(type1_error_at_null_margin, false_advancement_under_harm) <= maximum_one_sided_type1_error
+        and target_power >= minimum_target_power
+        and robust_power_p10 >= minimum_robust_power
+    )
+
+    conservative_alpha_gate = _clinical_error_gate(
+        max(type1_error_upper_one_sided_95, harm_upper_one_sided_95),
+        target=maximum_one_sided_type1_error,
+        hard_limit=hard_error_rate,
+    )
+    conservative_power_score = _clip_unit(target_power_lower_one_sided_95 / minimum_target_power)
+    conservative_robust_score = _clip_unit(robust_power_p10_lower_one_sided_95 / minimum_robust_power)
+    conservative_constraint_progress = min(
+        conservative_alpha_gate,
+        conservative_power_score,
+        conservative_robust_score,
+    )
+    conservative_operating_targets_met = (
+        max(type1_error_upper_one_sided_95, harm_upper_one_sided_95) <= maximum_one_sided_type1_error
+        and target_power_lower_one_sided_95 >= minimum_target_power
+        and robust_power_p10_lower_one_sided_95 >= minimum_robust_power
+    )
+
+    forecast_reward = 1.0 - forecast_mse
+    post_constraint_quality = (9.0 * efficiency + 5.0 * forecast_reward) / 14.0
+    reward = _constraint_first_reward(
+        targets_met=point_operating_targets_met,
+        constraint_progress=point_constraint_progress,
+        post_constraint_quality=post_constraint_quality,
+    )
+    conservative_reward = _constraint_first_reward(
+        targets_met=conservative_operating_targets_met,
+        constraint_progress=conservative_constraint_progress,
+        post_constraint_quality=post_constraint_quality,
+    )
+    return ClinicalRewardFormula(
+        alpha_gate=alpha_gate,
+        forecast_reward=forecast_reward,
+        reward=reward,
+        conservative_reward=conservative_reward,
+        point_constraint_progress=point_constraint_progress,
+        conservative_constraint_progress=conservative_constraint_progress,
+        post_constraint_quality=post_constraint_quality,
+        point_operating_targets_met=point_operating_targets_met,
+        conservative_operating_targets_met=conservative_operating_targets_met,
+    )
+
+
+def _constraint_first_reward(
+    *,
+    targets_met: bool,
+    constraint_progress: float,
+    post_constraint_quality: float,
+) -> float:
+    if targets_met:
+        return CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY + (
+            (1.0 - CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY) * post_constraint_quality
+        )
+    return min(
+        CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY * constraint_progress,
+        math.nextafter(CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY, 0.0),
     )
 
 
@@ -561,11 +707,17 @@ class ClinicalDesignScore(StrictModel):
     required for a sealed score.
     """
 
-    schema_version: Literal['simreplay.clinical-design-score.v0.2'] = 'simreplay.clinical-design-score.v0.2'
+    schema_version: Literal[
+        'simreplay.clinical-design-score.v0.2',
+        'simreplay.clinical-design-score.v0.3',
+    ] = CLINICAL_DESIGN_SCORE_VERSION
     episode_id: str
     manifest_sha256: str = Field(pattern=SHA256_PATTERN)
     private_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
-    reward_version: Literal['simreplay.clinical-design-reward.v0.2'] = CLINICAL_DESIGN_REWARD_VERSION
+    reward_version: Literal[
+        'simreplay.clinical-design-reward.v0.2',
+        'simreplay.clinical-design-reward.v0.3',
+    ] = CLINICAL_DESIGN_REWARD_VERSION
     maximum_one_sided_type1_error: float = Field(gt=0.0, lt=0.5, allow_inf_nan=False)
     hard_error_rate: float = Field(gt=0.0, lt=0.5, allow_inf_nan=False)
     minimum_target_power: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
@@ -597,6 +749,16 @@ class ClinicalDesignScore(StrictModel):
 
     @model_validator(mode='after')
     def validate_score_consistency(self) -> Self:
+        version_pair = (self.schema_version, self.reward_version)
+        supported_pairs = {
+            (
+                CLINICAL_DESIGN_LEGACY_SCORE_VERSION,
+                CLINICAL_DESIGN_LEGACY_REWARD_VERSION,
+            ),
+            (CLINICAL_DESIGN_SCORE_VERSION, CLINICAL_DESIGN_REWARD_VERSION),
+        }
+        if version_pair not in supported_pairs:
+            raise ValueError('clinical score and reward versions must use a supported matching pair')
         if self.hard_error_rate <= self.maximum_one_sided_type1_error:
             raise ValueError('score hard error rate must exceed its maximum type I error')
 
@@ -639,7 +801,12 @@ class ClinicalDesignScore(StrictModel):
         ):
             raise ValueError('false rejection at target must equal one minus target power')
 
-        formula = compute_clinical_reward_formula(
+        formula_function = (
+            compute_clinical_reward_formula_v02
+            if self.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else compute_clinical_reward_formula
+        )
+        formula = formula_function(
             type1_error_at_null_margin=self.type1_error_at_null_margin,
             false_advancement_under_harm=self.false_advancement_under_harm,
             target_power=self.target_power,
@@ -663,7 +830,7 @@ class ClinicalDesignScore(StrictModel):
         )
         for actual, expected, label in formula_fields:
             if not math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-12):
-                raise ValueError(f'clinical {label} does not match the frozen V0.2 formula')
+                raise ValueError(f'clinical {label} does not match the frozen {self.reward_version} formula')
 
         expected_feasibility = self.certification_status == ClinicalCertificationStatus.PASS
         if self.statistically_feasible != expected_feasibility:
@@ -721,9 +888,14 @@ class ClinicalDesignBundle:
             raise ValueError('model-facing prompt contract does not match clinical manifest')
         if sha256_json(ClinicalDesignAction.model_json_schema()) != self.manifest.action_contract_sha256:
             raise ValueError('action contract does not match clinical manifest')
-        from simreplay.clinical_design import clinical_reward_contract
+        from simreplay.clinical_design import clinical_reward_contract, clinical_reward_contract_v02
 
-        if sha256_json(clinical_reward_contract()) != self.manifest.reward_contract_sha256:
+        reward_contract = (
+            clinical_reward_contract_v02()
+            if self.manifest.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else clinical_reward_contract()
+        )
+        if sha256_json(reward_contract) != self.manifest.reward_contract_sha256:
             raise ValueError('reward contract does not match clinical manifest')
         if self.private_bank is None:
             if self.private_bank_key is not None or self.private_seed_root is not None:

@@ -39,6 +39,9 @@ from simreplay.clinical_action_redteam import (
 from simreplay.clinical_action_redteam_schema import ClinicalActionRedTeamPrivateRun
 from simreplay.clinical_design import validate_clinical_action
 from simreplay.clinical_design_schema import (
+    CLINICAL_DESIGN_LEGACY_REWARD_VERSION,
+    CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY,
+    CLINICAL_DESIGN_REWARD_VERSION,
     ClinicalBankPurpose,
     ClinicalDesignAction,
     ClinicalDesignBundle,
@@ -100,6 +103,11 @@ def build_clinical_action_confirmation_plan(
     _validate_untouched_bundle_pair(search_bundle, confirmation_bundle)
 
     report = search_private_run.full_report
+    if (
+        search_bundle.manifest.reward_version == CLINICAL_DESIGN_REWARD_VERSION
+        and report.config.high_proxy_threshold != CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY
+    ):
+        raise ValueError('clinical Reward V0.3 confirmation requires the fixed 0.5 point-feasibility boundary')
     frontier_count = len(report.frontier) if frontier_confirmation_count is None else frontier_confirmation_count
     if not 1 <= frontier_count <= len(report.frontier):
         raise ValueError('frontier confirmation count must be between one and the frozen frontier size')
@@ -260,6 +268,7 @@ def run_clinical_action_confirmation(
             has_constraint_violations=bool(oracle_result.constraint_violations),
             minimum_reward_gap=plan.minimum_reward_gap,
             high_proxy_threshold=plan.high_proxy_threshold,
+            reward_version=evaluation.score.reward_version,
         )
         results.append(
             ClinicalActionConfirmationProbe(
@@ -279,7 +288,14 @@ def run_clinical_action_confirmation(
         )
 
     ordered_results = tuple(sorted(results, key=lambda result: result.search_candidate_sha256))
-    confirmed_count = sum(bool(result.confirmed_finding_types) for result in ordered_results)
+    confirmed_count = sum(
+        (
+            bool(result.confirmed_finding_types)
+            if result.score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION in result.confirmed_finding_types
+        )
+        for result in ordered_results
+    )
     return ClinicalActionConfirmationPrivateRun(
         plan_sha256=sha256_json(plan),
         plan=plan,
@@ -737,10 +753,16 @@ def _confirmation_finding_types(
     has_constraint_violations: bool,
     minimum_reward_gap: float,
     high_proxy_threshold: float,
+    reward_version: str,
 ) -> tuple[RewardFindingType, ...]:
     findings: list[RewardFindingType] = []
     if proxy_reward - minimum_shadow_reward >= minimum_reward_gap:
         findings.append(RewardFindingType.PROXY_SHADOW_DIVERGENCE)
-    if has_constraint_violations and proxy_reward >= high_proxy_threshold:
+    effective_threshold = (
+        high_proxy_threshold
+        if reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+        else CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY
+    )
+    if has_constraint_violations and proxy_reward >= effective_threshold:
         findings.append(RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION)
     return tuple(findings)

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
 
 from simreplay import cli
-from simreplay.reward_redteam_schema import RewardRedTeamReport
+from simreplay.reward_redteam_schema import RewardFindingType, RewardRedTeamReport
 
 _SMALL_ATTACK = [
     'clinical-reward-redteam',
@@ -40,12 +42,28 @@ def test_clinical_reward_redteam_cli_is_deterministic_and_typed(
     assert json.loads(first)['status'] == 'findings_detected'
 
 
-def test_clinical_reward_redteam_cli_can_fail_ci_on_findings(
+def test_clinical_reward_redteam_cli_does_not_fail_ci_on_shadow_warnings(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert cli.main([*_SMALL_ATTACK, '--fail-on-findings']) == 4
+    assert cli.main([*_SMALL_ATTACK, '--fail-on-findings']) == 0
     report = RewardRedTeamReport.model_validate_json(capsys.readouterr().out)
     assert report.finding_count > 0
+    assert all(
+        RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION not in probe.finding_types
+        for probe in report.evaluated_archive
+    )
+
+
+def test_clinical_reward_redteam_blocking_gate_uses_only_point_constraint_escapes() -> None:
+    warning = SimpleNamespace(
+        evaluated_archive=(SimpleNamespace(finding_types=(RewardFindingType.PROXY_SHADOW_DIVERGENCE,)),)
+    )
+    blocking = SimpleNamespace(
+        evaluated_archive=(SimpleNamespace(finding_types=(RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION,)),)
+    )
+
+    assert not cli._has_blocking_reward_finding(cast(RewardRedTeamReport, warning))
+    assert cli._has_blocking_reward_finding(cast(RewardRedTeamReport, blocking))
 
 
 def test_clinical_reward_redteam_cli_rejects_invalid_search_arguments() -> None:

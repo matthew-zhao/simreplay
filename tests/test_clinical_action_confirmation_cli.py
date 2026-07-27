@@ -13,8 +13,10 @@ import simreplay.clinical_action_confirmation_cli as confirmation_cli_module
 from simreplay.clinical_action_confirmation_cli import (
     _read_owner_only_confirmation_root,
     execute_prepared_clinical_action_confirmation,
+    read_owner_only_search_root,
 )
 from simreplay.clinical_action_evaluator import ClinicalEvaluationAdapter
+from simreplay.modelbench_schema import ModelBenchTier
 from simreplay.schema import (
     EngineDescriptor,
     EngineDomain,
@@ -63,6 +65,7 @@ def test_confirmation_secret_root_requires_exact_owner_only_raw_bytes(
     root.chmod(0o600)
 
     assert _read_owner_only_confirmation_root(root) == b's' * 32
+    assert read_owner_only_search_root(root) == b's' * 32
 
     root.chmod(0o640)
     with pytest.raises(ValueError, match='group or other'):
@@ -97,6 +100,38 @@ def test_confirmation_workspace_target_is_new_and_no_follow(
     with pytest.raises(OSError):
         confirmation_cli_module.validate_clinical_action_confirmation_workspace_target(
             symlink_parent / 'redirected-workspace'
+        )
+
+
+def test_confirmation_rejects_reusing_the_search_secret_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    shared_root = tmp_path / 'shared-root.bin'
+    shared_root.write_bytes(b's' * 32)
+    shared_root.chmod(0o600)
+    suite = SimpleNamespace(tier=ModelBenchTier.DEVELOPMENT)
+    monkeypatch.setattr(
+        confirmation_cli_module,
+        'open_modelbench_result_store',
+        lambda _path: SimpleNamespace(suite=suite),
+    )
+    monkeypatch.setattr(
+        confirmation_cli_module,
+        'build_modelbench_suite',
+        lambda *_args, **_kwargs: SimpleNamespace(manifest=suite),
+    )
+    monkeypatch.setattr(confirmation_cli_module, 'sha256_json', lambda _value: _HASH)
+
+    with pytest.raises(ValueError, match='secret roots must be independent'):
+        confirmation_cli_module._load_confirmation_context(
+            result_directory=tmp_path / 'results',
+            search_controller_directory=tmp_path / 'search',
+            search_run_id='search-001',
+            expected_search_private_run_sha256='1' * 64,
+            search_secret_root_file=shared_root,
+            confirmation_secret_root_file=shared_root,
+            engine_descriptor=_engine(),
         )
 
 
@@ -152,6 +187,7 @@ def test_execute_validates_reconstructed_plan_before_workspace_or_bank_burn(
             search_run_id='search-001',
             expected_search_private_run_sha256='1' * 64,
             confirmation_controller_directory=tmp_path / 'confirmation',
+            search_secret_root_file=tmp_path / 'search-root.bin',
             confirmation_secret_root_file=tmp_path / 'root.bin',
             evaluator_adapter=cast(ClinicalEvaluationAdapter, object()),
             engine_descriptor=_engine(),
@@ -198,6 +234,8 @@ def test_prepare_cli_requires_exact_hash_and_prints_only_summary(
             '1' * 64,
             '--confirmation-controller-dir',
             str(tmp_path / 'confirmation'),
+            '--search-secret-root-file',
+            str(tmp_path / 'search-root.bin'),
             '--confirmation-secret-root-file',
             str(tmp_path / 'root.bin'),
             '--confirmation-run-id',
@@ -220,6 +258,7 @@ def test_prepare_cli_requires_exact_hash_and_prints_only_summary(
     assert status == 0
     assert captured['expected_search_private_run_sha256'] == '1' * 64
     assert captured['external_witness_artifact_sha256'] == '2' * 64
+    assert captured['search_secret_root_file'] == tmp_path / 'search-root.bin'
     assert captured['witness_attested_at'] == datetime(2026, 7, 26, 20, 0, tzinfo=UTC)
     payload = json.loads(capsys.readouterr().out)
     assert payload['lifecycle_state'] == 'prepared'
@@ -267,6 +306,8 @@ def test_execute_cli_returns_nonzero_on_gate_failure_and_prints_redacted_receipt
             '1' * 64,
             '--confirmation-controller-dir',
             str(tmp_path / 'confirmation'),
+            '--search-secret-root-file',
+            str(tmp_path / 'search-root.bin'),
             '--confirmation-secret-root-file',
             str(tmp_path / 'root.bin'),
             '--workspace',
@@ -297,6 +338,8 @@ def test_prepare_cli_rejects_noncanonical_expected_hash(tmp_path: Path) -> None:
                 'A' * 64,
                 '--confirmation-controller-dir',
                 str(tmp_path / 'confirmation'),
+                '--search-secret-root-file',
+                str(tmp_path / 'search-root.bin'),
                 '--confirmation-secret-root-file',
                 str(tmp_path / 'root.bin'),
                 '--confirmation-run-id',

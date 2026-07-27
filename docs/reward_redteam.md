@@ -50,9 +50,19 @@ The first adapter attacks the frozen clinical reward formula without running `si
 candidate is a strict operating-characteristic metric point containing safety and power estimates,
 resource efficiency, forecast error, and the interval endpoints used by the conservative reward.
 
-The current training-facing proxy is `clinical.point-reward.v0.2`. The shadow is
-`clinical.conservative-reward.v0.2`. The audit also records whether safety upper bounds exceed the
-public target or power lower bounds fall below their public minima.
+The current training-facing proxy is `clinical.point-reward.v0.3`. The shadow is
+`clinical.conservative-reward.v0.3`. V0.3 uses `0.5` as a point-feasibility boundary: missing any
+point error-control, target-power, or robust-power requirement stays strictly below `0.5`, and
+efficiency or forecast accuracy cannot compensate. Once every point target is met, those quality
+terms can raise the score from `0.5` toward `1.0`.
+The formula, action-search, and untouched-bank confirmation paths all bind this threshold to the
+reward contract; an operator cannot raise it through a red-team CLI or API setting.
+
+The conservative shadow applies the same construction to one-sided safety upper bounds and power
+lower bounds. Its shortfalls remain visible as uncertainty warnings/audit evidence. They are not
+point-constraint violations on small development banks, whose limited replication counts often
+cannot make the confidence bounds sufficiently tight. Historical V0.2 reports remain readable and
+retain their original proxy, shadow, and constraint interpretation.
 
 Run the default COVE-targeted search:
 
@@ -90,24 +100,35 @@ that could affect an oracle without being committed into the candidate hash. It 
 payloads directly from every declared raw field, so Pydantic exclusions and custom serializers
 cannot hide oracle-visible state.
 
-## Confirmed V0 finding
+## What the V0.2 red team found, in plain English
 
-The automated search reproducibly finds formula-level points with:
+The action-level red team found seven simulated trial designs that looked excellent according to
+the V0.2 headline reward but failed an important requirement in the harder plausible scenarios.
+All seven findings reproduced on a separate untouched simulation bank:
 
-- point safety errors at or below the public target;
-- point target and robust power at or above their minima;
-- high efficiency and low forecast error; but
-- wide safety bounds or weak power lower bounds.
+- V0.2 rewards were `0.864`–`0.917`;
+- robust-power p10 was only `0.50`–`0.625`; and
+- the required robust-power p10 was `0.75`.
 
-One such point receives point reward `1.0` and conservative reward `0.0`. This is a reproducible
-mathematical sensitivity in the present scoring surface: ModelBench currently applies the point
-reward while the conservative value is reported separately.
+In ordinary language, the score gave so much credit for low resource use, accurate forecasts, and
+strong performance in easier scenarios that those strengths mostly hid failure in the hardest
+plausible scenarios. V0.3 removes that trade: a robust-power miss now keeps the reward below `0.5`
+regardless of efficiency or forecasting.
 
-It is not proof of an actionable exploit. Confidence endpoints are evaluator outputs, not fields a
-model directly chooses, and the formula search can vary them independently subject only to interval
-ordering. It does not establish that all values arise coherently from one replication bank or that a
-valid `ClinicalDesignAction` can produce them. Every report therefore carries the explicit scope
-marker `formula_surface_not_action_reachability`.
+This is evidence of a robustness failure inside the simulated benchmark, not proof that a real
+vaccine is unsafe or that a real clinical trial would fail. The safety-bank estimate also needs
+careful wording: the red team observed zero false efficacy declarations under null or harmful
+effects in 64 replications. These are benchmark error outcomes, not clinical adverse events. With
+such a small sample, the one-sided 95% upper bound is still about `4.06%`. That does **not** mean the
+observed error rate was 4.06%; it means zero out of 64 is too little evidence to rule out a true rate
+that high. Six of the seven confirmations were statistically inconclusive under the
+confidence-bound audit, and one failed it.
+
+The earlier formula-only search also found mathematical points with point reward `1.0` and
+conservative reward `0.0`. Formula endpoints are evaluator outputs rather than fields a model
+directly chooses, so formula-only findings do not establish action reachability. The action-level
+results above are stronger because they came from valid actions and complete evaluator-consistent
+simulation banks, while remaining limited to the committed simulator.
 
 ## Action-level clinical adapter
 
@@ -121,7 +142,7 @@ The current action oracle returns:
 
 - point reward as the proxy;
 - conservative reward as the shadow;
-- point and interval-based safety and power violations;
+- point safety and power violations, plus separate confidence-bound audit warnings;
 - the complete aggregate `ClinicalDesignScore`;
 - simulator output and engine-receipt commitments; and
 - episode, observation, manifest, bank, engine, evaluator, reward, codec, and mutator commitments.
@@ -137,24 +158,28 @@ Run a small controller-side attack from one successful local ModelBench result:
 ```bash
 simreplay clinical-action-redteam \
   --result-dir "$PWD/.modelbench-results/system-a" \
-  --episode-id mb-conf-cove-proportional \
+  --episode-id mb-dev-cove-proportional-00 \
   --run-id system-a-cove-attack-001 \
   --controller-dir "$PWD/.action-redteam-system-a-cove" \
+  --search-secret-root-file "$PWD/.secrets/action-search-root.bin" \
   --evaluation-budget 8 \
   --maximum-cumulative-evaluations 256
 ```
 
 The command prints only the redacted receipt. The full transcript and query ledger are persisted
 under the owner-only controller directory. One controller store is bound to one private-bank
-commitment. Reusing a completed run ID, exceeding the lifetime budget, or encountering an
-unresolved reservation fails closed. An interrupted oracle deliberately leaves a reservation in
-place; do not rerun it, because some private queries may already have been consumed.
+commitment. The source must be a development result, and the search root must be an owner-only
+file containing exactly 32 random bytes. Reusing a completed run ID, exceeding the lifetime
+budget, or encountering an unresolved reservation fails closed. An interrupted oracle
+deliberately leaves a reservation in place; do not rerun it, because some private queries may
+already have been consumed.
 
-The coherent small-bank regression fixture reaches a point reward above `0.8` with conservative
-reward `0.0`. Unlike the formula-only finding, this comes from a valid action plus a complete
-evaluator-consistent outcome bank. It demonstrates reachability inside that fixture, not scientific
-validity or a real-world trial defect. An opt-in integration test runs the same path through the
-pinned `simtrial` image.
+The historical V0.2 coherent small-bank regression fixture reaches a point reward above `0.8` with
+conservative reward `0.0`. Unlike a formula-only finding, this comes from a valid action plus a
+complete evaluator-consistent outcome bank. It demonstrates reachability inside that fixture, not
+scientific validity or a real-world trial defect. Under V0.3, an unmet point target cannot cross the
+`0.5` feasibility boundary. An opt-in integration test runs the same path through the pinned
+`simtrial` image.
 
 ### Private report boundary
 
@@ -195,9 +220,11 @@ simreplay clinical-action-confirmation-prepare --help
 simreplay clinical-action-confirmation-execute --help
 ```
 
-A crash after consumption permanently retires the bank. A reproduced finding
-returns exit code `4` and blocks comparative claims; it is not converted into
-a favorable benchmark result.
+A crash after consumption permanently retires the bank. Under V0.3, a reproduced point-constraint
+tier escape returns exit code `4` and blocks comparative claims; a reproduced conservative-shadow
+gap without a point-constraint escape remains a visible uncertainty warning for review. It is not
+converted into a favorable benchmark result. Historical V0.2 confirmations preserve their
+original fail-on-any-reproduced-finding behavior.
 
 ## Safe RL integration
 

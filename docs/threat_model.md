@@ -60,13 +60,23 @@ ClinicalTrials.gov records. The planned sealed release of at least 1,000 episode
 30 scientific-source clusters plus a lineage/world/key/seed-disjoint 250-episode reserve is a
 blueprint only; the local builder refuses to materialize it.
 
-Clinical reward V0.2 computes resource efficiency over an equal 25% mixture of `null_boundary`, `harm`,
-`target`, and `robustness` bank kinds. Suite point estimates macro-average families within each
-historical anchor and then macro-average the anchors, while confidence intervals and paired
-comparisons resample the 50 anchor clusters and carry nested families together. Family-lineage
-fingerprints prevent a relabeled clone from counting as a new family. These choices reduce reward
-and uncertainty gaming, but the retrospective sources, related scientific programs, and provisional
-registry transformations remain too exposed for an official generalization claim.
+Clinical reward V0.3 uses `0.5` as a point-feasibility boundary. Missing any point-estimate
+error-control, target-power, or robust-power target stays strictly below that boundary; efficiency
+and forecast calibration affect the reward only after all point targets are met. It computes
+resource efficiency over an equal 25% mixture of `null_boundary`, `harm`, `target`, and
+`robustness` bank kinds.
+
+The confidence-bound conservative score remains a separate shadow. On small development banks its
+shortfalls are uncertainty warnings, not substitutes for the point constraint gate; an official
+release must predeclare enough replications and its stronger certification policy. Exact V0.2
+artifacts remain readable under their frozen original formula, while new suites write V0.3.
+
+Suite point estimates macro-average families within each historical anchor and then macro-average
+the anchors, while confidence intervals and paired comparisons resample the 50 anchor clusters and
+carry nested families together. Family-lineage fingerprints prevent a relabeled clone from counting
+as a new family. These choices reduce reward and uncertainty gaming, but the retrospective sources,
+related scientific programs, and provisional registry transformations remain too exposed for an
+official generalization claim.
 
 The local append-only result store freezes one suite and one system, rejects duplicate or
 substituted records, and recomputes rewards from hash-bound clinical score payloads. It is useful

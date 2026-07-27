@@ -71,9 +71,11 @@ simreplay modelbench-malformed-conformance \
 The action workflow uses `clinical-action-redteam`, followed by the explicit
 `clinical-action-confirmation-prepare` and
 `clinical-action-confirmation-execute` phases. Preparation requires the exact
-private search-run digest, a separate owner-only 32-byte secret root, and a
-caller-supplied external witness-artifact digest. Execution burns the
-release-candidate bank before the first simulator query and prints only the
+private search-run digest, the owner-only 32-byte search root used to
+reconstruct that run, a second distinct owner-only 32-byte confirmation root,
+and a caller-supplied external witness-artifact digest. Execution uses both
+roots to verify the search bank and derive the independent release-candidate
+bank, burns that bank before the first simulator query, and prints only the
 redacted receipt. An interrupted bank is never retried.
 
 The nuisance audit has a controller-private API for five pairs, two systems,

@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from simreplay.canonical import sha256_json
+from simreplay.clinical_design import _clinical_reward_formula_from_score
 from simreplay.clinical_design_schema import (
     BankKind,
     ClinicalAnalysisLook,
@@ -157,9 +158,11 @@ def _clinical_score(
         upper_one_sided_95=1.0,
     )
     return ClinicalDesignScore(
+        schema_version='simreplay.clinical-design-score.v0.2',
         episode_id=entry.episode_id,
         manifest_sha256=entry.clinical_manifest_sha256,
         private_bank_commitment_sha256=entry.private_bank_commitment_sha256,
+        reward_version='simreplay.clinical-design-reward.v0.2',
         maximum_one_sided_type1_error=0.025,
         hard_error_rate=0.10,
         minimum_target_power=1.0,
@@ -198,6 +201,19 @@ def _clinical_score(
             'robustness': 1,
         },
     )
+
+
+def test_serialized_v02_score_replays_with_metric_derived_target_status() -> None:
+    score = _clinical_score(_suite(), 0, reward=0.8)
+
+    replayed = ClinicalDesignScore.model_validate_json(score.model_dump_json())
+    formula = _clinical_reward_formula_from_score(replayed)
+
+    assert replayed.schema_version == 'simreplay.clinical-design-score.v0.2'
+    assert replayed.reward_version == 'simreplay.clinical-design-reward.v0.2'
+    assert replayed.reward == pytest.approx(0.8)
+    assert replayed.reward >= 0.5
+    assert formula.point_operating_targets_met is False
 
 
 def _receipt(

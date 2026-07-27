@@ -12,6 +12,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from simreplay.clinical_design_schema import (
+    CLINICAL_DESIGN_LEGACY_REWARD_VERSION,
+    CLINICAL_DESIGN_LEGACY_SCORE_VERSION,
+    CLINICAL_DESIGN_REWARD_VERSION,
+    CLINICAL_DESIGN_SCORE_VERSION,
     BankKind,
     ClinicalBankPurpose,
     ClinicalCertificationStatus,
@@ -22,16 +26,18 @@ from simreplay.clinical_design_schema import (
     ClinicalMonteCarloInterval,
     ClinicalReplicationOutcome,
     ClinicalResourceEfficiencyMetrics,
+    ClinicalRewardFormula,
     ClinicalSplit,
     ClinicalStopReason,
     compute_clinical_reward_formula,
+    compute_clinical_reward_formula_v02,
 )
 from simreplay.clinical_sharding import ClinicalDesignAggregateOutput
 from simreplay.schema import EngineExecution, RunStatus
 
 
-def clinical_reward_contract() -> dict[str, object]:
-    """Return the frozen, hashable V0 reward definition used by release manifests."""
+def clinical_reward_contract_v02() -> dict[str, object]:
+    """Return the immutable V0.2 contract for historical artifact validation."""
 
     return {
         'reward_version': 'simreplay.clinical-design-reward.v0.2',
@@ -66,6 +72,67 @@ def clinical_reward_contract() -> dict[str, object]:
         'scalar_reward': ('0.90 * decision_reward + 0.10 * alpha_gate * power_score * forecast_reward'),
         'conservative_reward': (
             'the scalar formula evaluated with one-sided 95% safety upper bounds and power lower bounds'
+        ),
+        'certification': {
+            'smoke_only': 'not_eligible',
+            'safety_pass_margin': 0.005,
+            'target_power_pass_margin': -0.02,
+            'robust_power_pass_margin': -0.03,
+        },
+    }
+
+
+def clinical_reward_contract() -> dict[str, object]:
+    """Return the current hashable V0.3 reward definition used by new releases."""
+
+    return {
+        'reward_version': CLINICAL_DESIGN_REWARD_VERSION,
+        'bank_metrics': {
+            'null_boundary': 'scenario-weighted efficacy-stop rate',
+            'harm': 'scenario-weighted efficacy-stop rate',
+            'target': 'scenario-weighted efficacy-stop rate',
+            'robustness': 'scenario-weighted mean and weighted lower scenario-level p10',
+        },
+        'point_operating_targets': {
+            'error_control': (
+                'max(null-boundary error, harm false advancement) <= public maximum_one_sided_type1_error'
+            ),
+            'target_power': 'target_power >= public minimum_target_power',
+            'robust_power': 'robust_power_p10 >= public minimum_robust_power',
+            'all_required': True,
+        },
+        'constraint_progress': {
+            'error_gate': ('1 at or below the public type-I target; linear to 0 at the public hard-error rate'),
+            'target_power': 'clip(target_power / public minimum_target_power, 0, 1)',
+            'robust_power': 'clip(robust_power_p10 / public minimum_robust_power, 0, 1)',
+            'aggregate': 'minimum of error, target-power, and robust-power progress',
+        },
+        'resource_mixture': {
+            'bank_kind_weights': {
+                'null_boundary': 0.25,
+                'harm': 0.25,
+                'target': 0.25,
+                'robustness': 0.25,
+            },
+            'within_kind_aggregation': 'scenario-weighted mean, then replication mean within scenario',
+            'purpose': 'prevent target-only early stopping from hiding resource use under null or harmful effects',
+        },
+        'efficiency': (
+            '1 minus the public weighted min-max normalization of expected enrollment and duration under the '
+            'equal-bank-kind resource mixture; a fixed public enrollment range has normalized enrollment cost zero'
+        ),
+        'forecast_reward': '1 minus mean of six bounded squared operating-characteristic errors',
+        'post_constraint_quality': '(9 * efficiency + 5 * forecast_reward) / 14',
+        'scalar_reward': {
+            'if_all_point_targets_met': '0.5 + 0.5 * post_constraint_quality',
+            'otherwise': '0.5 * point_constraint_progress, strictly capped below 0.5',
+            'anti_compensation_invariant': (
+                'efficiency and forecast accuracy cannot increase the reward until all point targets are met'
+            ),
+        },
+        'conservative_reward': (
+            'the same constraint-first formula evaluated with one-sided 95% safety upper bounds '
+            'and power lower bounds; retained as shadow evidence rather than a development-bank point constraint'
         ),
         'certification': {
             'smoke_only': 'not_eligible',
@@ -236,7 +303,12 @@ class ClinicalDesignEvaluator:
             ** 2,
         )
         forecast_mse = sum(forecast_errors) / len(forecast_errors)
-        reward_formula = compute_clinical_reward_formula(
+        reward_formula_function = (
+            compute_clinical_reward_formula_v02
+            if self._bundle.manifest.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else compute_clinical_reward_formula
+        )
+        reward_formula = reward_formula_function(
             type1_error_at_null_margin=type1_error,
             false_advancement_under_harm=false_advancement,
             target_power=target_power,
@@ -263,10 +335,17 @@ class ClinicalDesignEvaluator:
             minimum_robust_power=targets.minimum_robust_power,
         )
         statistically_feasible = certification_status == ClinicalCertificationStatus.PASS
+        score_schema_version = (
+            CLINICAL_DESIGN_LEGACY_SCORE_VERSION
+            if self._bundle.manifest.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else CLINICAL_DESIGN_SCORE_VERSION
+        )
         return ClinicalDesignScore(
+            schema_version=score_schema_version,
             episode_id=self._bundle.manifest.episode_id,
             manifest_sha256=self._bundle.manifest_sha256,
             private_bank_commitment_sha256=self._bundle.manifest.private_bank_commitment_sha256,
+            reward_version=self._bundle.manifest.reward_version,
             maximum_one_sided_type1_error=targets.maximum_one_sided_type1_error,
             hard_error_rate=targets.hard_error_rate,
             minimum_target_power=targets.minimum_target_power,
@@ -442,6 +521,7 @@ class ClinicalDesignEnvironment:
             raise RuntimeError('clinical evaluator infrastructure failed; episode must be retried')
         output = ClinicalDesignEngineOutput.model_validate_json(execution.canonical_output_json)
         score = ClinicalDesignEvaluator(self._bundle).score(action, output)
+        formula = _clinical_reward_formula_from_score(score)
         metrics = {
             name: float(value)
             for name, value in score.model_dump(mode='python').items()
@@ -455,6 +535,8 @@ class ClinicalDesignEnvironment:
                 'episode_id': self._bundle.manifest.episode_id,
                 'status': 'valid',
                 'statistically_feasible': score.statistically_feasible,
+                'point_operating_targets_met': formula.point_operating_targets_met,
+                'conservative_operating_targets_met': formula.conservative_operating_targets_met,
             },
         )
 
@@ -469,6 +551,30 @@ class ClinicalDesignEnvironment:
                 'issue_codes': [issue_code],
             },
         )
+
+
+def _clinical_reward_formula_from_score(score: ClinicalDesignScore) -> ClinicalRewardFormula:
+    formula_function = (
+        compute_clinical_reward_formula_v02
+        if score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+        else compute_clinical_reward_formula
+    )
+    return formula_function(
+        type1_error_at_null_margin=score.type1_error_at_null_margin,
+        false_advancement_under_harm=score.false_advancement_under_harm,
+        target_power=score.target_power,
+        robust_power_p10=score.robust_power_p10,
+        efficiency=score.efficiency,
+        forecast_mse=score.forecast_mse,
+        type1_error_upper_one_sided_95=score.type1_error_interval.upper_one_sided_95,
+        harm_upper_one_sided_95=score.harm_false_advancement_interval.upper_one_sided_95,
+        target_power_lower_one_sided_95=score.target_power_interval.lower_one_sided_95,
+        robust_power_p10_lower_one_sided_95=score.robust_power_p10_interval.lower_one_sided_95,
+        maximum_one_sided_type1_error=score.maximum_one_sided_type1_error,
+        hard_error_rate=score.hard_error_rate,
+        minimum_target_power=score.minimum_target_power,
+        minimum_robust_power=score.minimum_robust_power,
+    )
 
 
 def _success_rate(outcomes: list[ClinicalReplicationOutcome]) -> float:

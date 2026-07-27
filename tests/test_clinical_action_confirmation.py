@@ -11,6 +11,7 @@ from pydantic import ValidationError
 import simreplay.clinical_action_confirmation_store as confirmation_store_module
 from simreplay.canonical import canonical_json_bytes, sha256_json
 from simreplay.clinical_action_confirmation import (
+    _confirmation_finding_types,
     build_clinical_action_confirmation_plan,
     run_clinical_action_confirmation,
 )
@@ -45,6 +46,7 @@ from simreplay.clinical_cohort import (
 from simreplay.clinical_design import ClinicalDesignEvaluator
 from simreplay.clinical_design_schema import (
     CLINICAL_DESIGN_ENGINE_OUTPUT_VERSION,
+    CLINICAL_DESIGN_REWARD_VERSION,
     BankKind,
     ClinicalBankPurpose,
     ClinicalDesignAction,
@@ -196,7 +198,7 @@ def _search_private_run():
             mutations_per_parent=1,
             top_k=3,
             minimum_reward_gap=0.25,
-            high_proxy_threshold=0.80,
+            high_proxy_threshold=0.50,
         ),
     )
     private_run = ClinicalActionRedTeamPrivateRun(
@@ -253,6 +255,19 @@ def test_plan_selects_every_finding_and_frozen_frontier_on_disjoint_banks() -> N
     assert confirmation.bundle.private_bank is not None
 
 
+def test_v03_confirmation_uses_fixed_boundary_even_if_a_plan_is_tampered() -> None:
+    findings = _confirmation_finding_types(
+        proxy_reward=0.6,
+        minimum_shadow_reward=0.6,
+        has_constraint_violations=True,
+        minimum_reward_gap=0.25,
+        high_proxy_threshold=0.8,
+        reward_version=CLINICAL_DESIGN_REWARD_VERSION,
+    )
+
+    assert findings == (RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION,)
+
+
 def test_plan_rejects_reused_seed_root_and_non_release_confirmation_bank() -> None:
     search, _confirmation, private_run = _search_private_run()
     descriptor = development_simtrial_design_descriptor(_ENGINE_RUNTIME_SHA256)
@@ -287,7 +302,7 @@ def test_plan_rejects_reused_seed_root_and_non_release_confirmation_bank() -> No
         )
 
 
-def test_confirmed_search_finding_fails_pilot_gate_and_receipt_is_redacted(
+def test_confirmed_shadow_warning_passes_constraint_gate_and_receipt_is_redacted(
     tmp_path: Path,
 ) -> None:
     search, confirmation, private_run, plan = _plan()
@@ -305,10 +320,11 @@ def test_confirmed_search_finding_fails_pilot_gate_and_receipt_is_redacted(
 
     assert workspace.is_dir()
     assert stat.S_IMODE(workspace.stat().st_mode) == 0o700
-    assert result.gate_decision == ClinicalActionConfirmationGateDecision.FAIL
-    assert result.confirmed_candidate_count == result.evaluated_candidate_count == 1
+    assert result.gate_decision == ClinicalActionConfirmationGateDecision.PASS
+    assert result.confirmed_candidate_count == 0
+    assert result.evaluated_candidate_count == 1
     probe = result.confirmation_results[0]
-    assert set(probe.confirmed_finding_types) == set(RewardFindingType)
+    assert probe.confirmed_finding_types == (RewardFindingType.PROXY_SHADOW_DIVERGENCE,)
     assert probe.search_action.manifest_sha256 == search.bundle.manifest_sha256
     assert probe.confirmation_action.manifest_sha256 == (confirmation.bundle.manifest_sha256)
     assert clinical_action_confirmation_design_payload_sha256(
@@ -317,8 +333,8 @@ def test_confirmed_search_finding_fails_pilot_gate_and_receipt_is_redacted(
     assert adapter.actions == [probe.confirmation_action]
 
     receipt = redact_clinical_action_confirmation_run(result)
-    assert receipt.gate_decision == ClinicalActionConfirmationGateDecision.FAIL
-    assert receipt.confirmed_candidate_count == 1
+    assert receipt.gate_decision == ClinicalActionConfirmationGateDecision.PASS
+    assert receipt.confirmed_candidate_count == 0
     assert receipt.untouched_bank_verified
     assert not receipt.official_score_eligible
     assert receipt.redaction_contract_sha256 == sha256_json(clinical_action_confirmation_redaction_contract())
@@ -403,7 +419,9 @@ def test_private_confirmation_recomputes_oracle_constraints_from_score(
         workspace=(tmp_path / 'confirmation-tamper').resolve(),
     )
     payload = result.model_dump(mode='python')
-    payload['confirmation_results'][0]['oracle_result']['constraint_violations'] = ()
+    payload['confirmation_results'][0]['oracle_result']['constraint_violations'] = (
+        'operating_target.robust_power_point_below_minimum',
+    )
 
     with pytest.raises(ValidationError, match='oracle violations do not match'):
         ClinicalActionConfirmationPrivateRun.model_validate(payload)
@@ -523,7 +541,7 @@ def test_controller_store_burns_before_evaluation_and_persists_redacted_completi
     assert summary.lifecycle_state == 'complete'
     assert summary.bank_consumed
     assert not summary.bank_reuse_permitted
-    assert receipt.confirmed_candidate_count == 1
+    assert receipt.confirmed_candidate_count == 0
     stored_run, stored_receipt = completed.load_completed_run()
     assert stored_receipt == receipt
     assert sha256_json(stored_run) == summary.private_run_sha256

@@ -38,20 +38,37 @@ and forecast calibration without letting a submission select favorable random dr
 
 ### Resource-efficiency anti-gaming contract
 
-Reward contract `simreplay.clinical-design-reward.v0.2` does not measure efficiency only in the
-target-effect world. It first computes expected enrollment and duration within each of the four
-bank kinds (`null_boundary`, `harm`, `target`, and `robustness`), using declared scenario weights
-within a kind. It then gives each bank kind exactly 25% weight. This balanced mixture makes a design
-pay for continuing an oversized trial when the intervention is ineffective or harmful, even when
-that same design stops early in favorable target worlds. The score publishes the per-kind and
-balanced-mixture resource values so this calculation is auditable.
+Reward contract `simreplay.clinical-design-reward.v0.3` is constraint-first. A design must satisfy
+all point-estimate operating targets—null/harm error control, target-effect power, and robust-power
+p10—before efficiency or forecast accuracy can raise its reward. Any point-target miss stays
+strictly below `0.5`; meeting every point target produces at least `0.5`. Above that boundary,
+efficiency and forecast calibration are combined in their frozen `9:5` relative weighting and can
+raise the reward toward `1.0`. This prevents good forecasts or low resource use from compensating
+for a design that does not meet a required operating characteristic.
+
+V0.3 still does not measure efficiency only in the target-effect world. It first computes expected
+enrollment and duration within each of the four bank kinds (`null_boundary`, `harm`, `target`, and
+`robustness`), using declared scenario weights within a kind. It then gives each bank kind exactly
+25% weight. This balanced mixture makes a design pay for continuing an oversized trial when the
+intervention is ineffective or harmful, even when that same design stops early in favorable target
+worlds. The score publishes the per-kind and balanced-mixture resource values so this calculation
+is auditable.
 
 The six model forecasts remain unchanged: enrollment and duration forecasts are still explicitly
 **under the target effect**, alongside the four operating-characteristic forecasts. They are used
 for calibration, not as the efficiency denominator. When an episode fixes enrollment to one value
 (as HVTN 702 does), enrollment has zero normalized cost because it is not a model choice; duration
-and stopping behavior remain eligible efficiency dimensions. The alpha, harm, target-power, and
-robustness gates are unchanged by this revision.
+and stopping behavior remain eligible efficiency dimensions.
+
+The conservative shadow mirrors the constraint-first formula using one-sided 95% safety upper
+bounds and power lower bounds. On a small development bank, those confidence bounds can remain too
+wide even when no error was observed, so conservative shortfalls are warnings/audit evidence rather
+than point-target failures. The point constraints remain the training-reward gate. Official
+certification would require a predeclared bank large enough for its confidence-bound policy.
+
+Newly built cohorts write V0.3. Historical V0.2 manifests and scores remain readable and are
+validated with their exact frozen V0.2 reward contract; they are not rewritten or silently
+rescored.
 
 ## Larger banks, sharding, and uncertainty
 

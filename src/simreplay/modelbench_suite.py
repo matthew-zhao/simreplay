@@ -34,7 +34,7 @@ from simreplay.modelbench_schema import (
 )
 from simreplay.schema import EngineDescriptor
 
-MODELBENCH_SUITE_VERSION = '1.0.0'
+MODELBENCH_SUITE_VERSION = '1.1.0'
 MODELBENCH_GENERATOR_FAMILY_FINGERPRINT_VERSION = 'simreplay.modelbench-generator-family-fingerprint.v1.0'
 MODELBENCH_GENERATOR_IMPLEMENTATION_CONTRACT_VERSION = (
     'simreplay.modelbench-clinical-generator-implementation-contract.v0.1'
@@ -305,7 +305,7 @@ def build_modelbench_suite(
         )
     aggregation = ModelBenchAggregationContract()
     manifest = ModelBenchSuiteManifest(
-        suite_id=f'simreplay-modelbench-{tier.value}-v1',
+        suite_id=f'simreplay-modelbench-{tier.value}-v1.1',
         suite_version=MODELBENCH_SUITE_VERSION,
         tier=tier,
         episode_count=episode_count,

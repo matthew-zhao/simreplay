@@ -60,7 +60,13 @@ reported as a simulator run.
   model, with a separate fixed-runner model-only contract. Scores macro-average historical-anchor
   clusters after family aggregation and use anchor-cluster uncertainty rather than pretending all
   200 families are independent.
-  Reward V0.2 weights resource use equally across null, harm, target, and robustness bank kinds.
+  Reward V0.3 uses a constraint-first `0.5` boundary: a design must meet every point-estimate error,
+  target-power, and robust-power requirement before efficiency or forecast accuracy can improve its
+  score. Resource use remains equally weighted across null, harm, target, and robustness bank kinds.
+  The confidence-bound conservative score is retained as shadow/audit evidence; on small
+  development banks it raises uncertainty warnings rather than replacing the point-target gate.
+  Exact V0.2 artifacts remain readable and are validated with their original formula, while new
+  suites write V0.3.
   Append-only, suite-and-system-bound local result stores support resume, complete-suite scoring,
   and paired system comparison; five transparent deterministic baselines probe reward behavior
   without reading private banks. The planned sealed release is at least 1,000 episodes across at
@@ -164,9 +170,10 @@ simreplay clinical-bank-run \
 simreplay clinical-reward-redteam --evaluation-budget 128
 simreplay clinical-action-redteam \
   --result-dir "$PWD/.modelbench-results/example" \
-  --episode-id mb-conf-cove-proportional \
+  --episode-id mb-dev-cove-proportional-00 \
   --run-id example-action-attack-001 \
-  --controller-dir "$PWD/.action-redteam-example"
+  --controller-dir "$PWD/.action-redteam-example" \
+  --search-secret-root-file "$PWD/.secrets/action-search-root.bin"
 simreplay cimmsim-open-set-show
 simreplay modelbench-suite-show --tier conformance
 simreplay modelbench-suite-show --tier development

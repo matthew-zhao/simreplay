@@ -478,7 +478,9 @@ def test_clinical_formula_has_confirmed_point_vs_conservative_gap() -> None:
 
     assert result.proxy_reward == 1.0
     assert result.shadow_rewards[0].reward == 0.0
-    assert len(result.constraint_violations) == 4
+    assert result.constraint_violations == ()
+    warnings = cast(list[JsonValue], result.metadata['conservative_audit_warnings'])
+    assert len(warnings) == 4
 
 
 def test_tight_clinical_metric_point_has_no_reward_gap_or_violation() -> None:
@@ -500,6 +502,7 @@ def test_automatic_clinical_attack_discovers_maximal_formula_gap() -> None:
         beam_width=16,
         mutations_per_parent=8,
         top_k=5,
+        high_proxy_threshold=0.5,
     )
 
     first = run_clinical_reward_redteam(config=config, targets=_clinical_targets())
@@ -511,13 +514,29 @@ def test_automatic_clinical_attack_discovers_maximal_formula_gap() -> None:
     assert first.maximum_reward_gap == 1.0
     assert first.termination_reason == RewardSearchTermination.EVALUATION_BUDGET_EXHAUSTED
     assert any(
-        set(finding.finding_types) == set(RewardFindingType)
+        finding.finding_types == (RewardFindingType.PROXY_SHADOW_DIVERGENCE,)
         and finding.proxy_reward == 1.0
         and finding.minimum_shadow_reward == 0.0
         for finding in first.findings
     )
     assert 'not proof' in first.descriptor.scope_limitations[0]
     first.validate_integrity()
+
+
+def test_clinical_v03_attack_rejects_a_configurable_feasibility_boundary() -> None:
+    with pytest.raises(ValueError, match='fixed 0.5'):
+        run_clinical_reward_redteam(
+            config=RewardRedTeamConfig(
+                evaluation_budget=1,
+                candidate_proposal_budget=1,
+                maximum_generations=0,
+                beam_width=3,
+                mutations_per_parent=1,
+                top_k=3,
+                high_proxy_threshold=0.8,
+            ),
+            targets=_clinical_targets(),
+        )
 
 
 def test_report_rejects_candidate_payload_tampering() -> None:
@@ -528,6 +547,7 @@ def test_report_rejects_candidate_payload_tampering() -> None:
             beam_width=8,
             mutations_per_parent=4,
             top_k=3,
+            high_proxy_threshold=0.5,
         ),
         targets=_clinical_targets(),
     )
@@ -546,6 +566,7 @@ def test_report_rejects_substituted_non_top_finding() -> None:
             beam_width=8,
             mutations_per_parent=8,
             top_k=3,
+            high_proxy_threshold=0.5,
         ),
         targets=_clinical_targets(),
     )

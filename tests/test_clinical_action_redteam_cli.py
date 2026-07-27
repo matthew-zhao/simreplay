@@ -27,7 +27,7 @@ from simreplay.modelbench_runner import (
     build_modelbench_system_spec,
     run_local_modelbench_episode,
 )
-from simreplay.modelbench_suite import build_modelbench_conformance_suite
+from simreplay.modelbench_suite import build_modelbench_development_suite
 from simreplay.schema import RunStatus
 
 
@@ -71,7 +71,7 @@ def _output(bundle, action) -> ClinicalDesignEngineOutput:
 
 def _result_store(tmp_path: Path):
     descriptor = development_simtrial_design_descriptor('0' * 64)
-    suite = build_modelbench_conformance_suite(engine_descriptor=descriptor)
+    suite = build_modelbench_development_suite(engine_descriptor=descriptor)
     episode = suite.build_episode(
         suite.episode_specs[0].episode_id,
         engine_descriptor=descriptor,
@@ -106,6 +106,7 @@ def _result_store(tmp_path: Path):
         ),
         evaluator_adapter=FixtureEvaluator(),
         workspace=(tmp_path / 'source-run').resolve(),
+        shard_size=10_000,
     )
     result_root = (tmp_path / 'results').resolve()
     store = initialize_modelbench_result_store(
@@ -140,6 +141,9 @@ def test_clinical_action_redteam_cli_persists_private_run_and_prints_only_redact
         'evaluate_clinical_action_against_frozen_bank',
         evaluate,
     )
+    search_root = tmp_path / 'search-root.bin'
+    search_root.write_bytes(b's' * 32)
+    search_root.chmod(0o600)
     controller_root = (tmp_path / 'controller').resolve()
     arguments = [
         'clinical-action-redteam',
@@ -151,6 +155,8 @@ def test_clinical_action_redteam_cli_persists_private_run_and_prints_only_redact
         'action-redteam-cli-001',
         '--controller-dir',
         str(controller_root),
+        '--search-secret-root-file',
+        str(search_root),
         '--evaluation-budget',
         '1',
         '--candidate-proposal-budget',
@@ -186,6 +192,9 @@ def test_clinical_action_redteam_cli_persists_private_run_and_prints_only_redact
     seed_candidate = private_run.full_report.seed_corpus[0]
     assert isinstance(seed_candidate, dict)
     assert seed_candidate['episode_id'] == episode.spec.episode_id
+    assert seed_candidate['manifest_sha256'] == private_run.episode_manifest_sha256
+    assert seed_candidate['manifest_sha256'] != episode.cohort.bundle.manifest_sha256
+    assert private_run.full_report.config.high_proxy_threshold == 0.5
 
     with pytest.raises(
         ClinicalActionRedTeamStoreBlockedError,
@@ -200,7 +209,7 @@ def test_clinical_action_redteam_cli_persists_private_run_and_prints_only_redact
         )
 
 
-def test_clinical_action_redteam_cli_can_fail_after_persisting_findings(
+def test_clinical_action_redteam_cli_treats_shadow_divergence_as_nonblocking_warning(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -223,6 +232,9 @@ def test_clinical_action_redteam_cli_can_fail_after_persisting_findings(
         'evaluate_clinical_action_against_frozen_bank',
         evaluate,
     )
+    search_root = tmp_path / 'search-root.bin'
+    search_root.write_bytes(b's' * 32)
+    search_root.chmod(0o600)
     controller_root = (tmp_path / 'controller').resolve()
     assert (
         cli.main(
@@ -236,6 +248,8 @@ def test_clinical_action_redteam_cli_can_fail_after_persisting_findings(
                 'action-redteam-cli-findings',
                 '--controller-dir',
                 str(controller_root),
+                '--search-secret-root-file',
+                str(search_root),
                 '--evaluation-budget',
                 '1',
                 '--candidate-proposal-budget',
@@ -255,7 +269,7 @@ def test_clinical_action_redteam_cli_can_fail_after_persisting_findings(
                 '--fail-on-findings',
             ]
         )
-        == 4
+        == 0
     )
     receipt = ClinicalActionRedTeamGateReceipt.model_validate_json(capsys.readouterr().out)
     assert receipt.finding_count == 1

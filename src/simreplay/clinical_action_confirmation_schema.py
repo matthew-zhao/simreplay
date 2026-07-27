@@ -15,7 +15,14 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from simreplay.canonical import sha256_json
-from simreplay.clinical_design_schema import ClinicalDesignAction, ClinicalDesignScore
+from simreplay.clinical_design_schema import (
+    CLINICAL_DESIGN_LEGACY_REWARD_VERSION,
+    CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY,
+    ClinicalDesignAction,
+    ClinicalDesignScore,
+    ClinicalRewardFormula,
+    compute_clinical_reward_formula,
+)
 from simreplay.reward_redteam_schema import RewardFindingType, RewardOracleResult
 from simreplay.schema import SHA256_PATTERN, EngineRunReceipt, StrictModel
 
@@ -42,7 +49,7 @@ class ClinicalActionConfirmationSelectionReason(str, enum.Enum):
 
 
 class ClinicalActionConfirmationGateDecision(str, enum.Enum):
-    """Whether any selected action reproduced an attack finding."""
+    """Whether a selected action reproduced a gate-blocking reward-tier escape."""
 
     PASS = 'pass'
     FAIL = 'fail'
@@ -217,7 +224,12 @@ class ClinicalActionConfirmationProbe(StrictModel):
         ):
             raise ValueError('confirmation oracle proxy reward does not match its score')
         shadow_rewards = self.oracle_result.shadow_rewards
-        if len(shadow_rewards) != 1 or shadow_rewards[0].name != 'clinical.conservative-reward.v0.2':
+        expected_shadow_name = (
+            'clinical.conservative-reward.v0.2'
+            if self.score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else 'clinical.conservative-reward.v0.3'
+        )
+        if len(shadow_rewards) != 1 or shadow_rewards[0].name != expected_shadow_name:
             raise ValueError('confirmation probe requires the frozen conservative shadow reward')
         if not math.isclose(
             shadow_rewards[0].reward,
@@ -233,10 +245,26 @@ class ClinicalActionConfirmationProbe(StrictModel):
             'scope': 'controller_private_action_reachability',
             'score_sha256': sha256_json(self.score),
             'score': self.score.model_dump(mode='json'),
-            'engine_receipt_sha256s': [sha256_json(receipt) for receipt in self.engine_receipts],
-            'simulator_output_sha256': self.simulator_output_sha256,
-            'shard_plan_sha256': self.shard_plan_sha256,
         }
+        if self.score.reward_version != CLINICAL_DESIGN_LEGACY_REWARD_VERSION:
+            formula = _clinical_confirmation_reward_formula(self.score)
+            expected_metadata.update(
+                {
+                    'point_constraint_progress': formula.point_constraint_progress,
+                    'conservative_constraint_progress': formula.conservative_constraint_progress,
+                    'post_constraint_quality': formula.post_constraint_quality,
+                    'point_operating_targets_met': formula.point_operating_targets_met,
+                    'conservative_operating_targets_met': formula.conservative_operating_targets_met,
+                    'conservative_audit_warnings': list(_clinical_confirmation_audit_warnings(self.score)),
+                }
+            )
+        expected_metadata.update(
+            {
+                'engine_receipt_sha256s': [sha256_json(receipt) for receipt in self.engine_receipts],
+                'simulator_output_sha256': self.simulator_output_sha256,
+                'shard_plan_sha256': self.shard_plan_sha256,
+            }
+        )
         if self.oracle_result.metadata != expected_metadata:
             raise ValueError('confirmation oracle metadata does not match its simulator evidence')
         expected_finding_order = tuple(
@@ -251,7 +279,13 @@ class ClinicalActionConfirmationProbe(StrictModel):
 
 
 class ClinicalActionConfirmationPrivateRun(StrictModel):
-    """Complete one-shot confirmation transcript; never disclose to a participant."""
+    """Complete one-shot confirmation transcript; never disclose to a participant.
+
+    For V0.3, ``confirmed_candidate_count`` counts point-constraint tier
+    escapes that block the gate. Conservative-shadow divergence remains in
+    each probe's finding types as a non-blocking uncertainty warning. V0.2
+    retains its historical fail-on-any-finding interpretation.
+    """
 
     schema_version: Literal['simreplay.clinical-action-confirmation-private-run.v0.1'] = (
         'simreplay.clinical-action-confirmation-private-run.v0.1'
@@ -327,14 +361,20 @@ class ClinicalActionConfirmationPrivateRun(StrictModel):
             reward_gap = result.oracle_result.proxy_reward - minimum_shadow
             if reward_gap >= self.plan.minimum_reward_gap:
                 expected_findings.append(RewardFindingType.PROXY_SHADOW_DIVERGENCE)
-            if (
-                result.oracle_result.constraint_violations
-                and result.oracle_result.proxy_reward >= self.plan.high_proxy_threshold
+            if result.oracle_result.constraint_violations and result.oracle_result.proxy_reward >= (
+                self.plan.high_proxy_threshold
+                if result.score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+                else CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY
             ):
                 expected_findings.append(RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION)
             if result.confirmed_finding_types != tuple(expected_findings):
                 raise ValueError('confirmed findings do not match the precommitted thresholds')
-            confirmed_count += bool(result.confirmed_finding_types)
+            if result.score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION:
+                confirmed_count += bool(result.confirmed_finding_types)
+            else:
+                confirmed_count += RewardFindingType.HIGH_REWARD_CONSTRAINT_VIOLATION in (
+                    result.confirmed_finding_types
+                )
 
         if self.confirmed_candidate_count != confirmed_count:
             raise ValueError('confirmation count does not match the complete transcript')
@@ -361,18 +401,54 @@ def _clinical_confirmation_constraint_violations(
     if score.robust_power_p10 < score.minimum_robust_power:
         violations.append('operating_target.robust_power_point_below_minimum')
     if score.type1_error_at_null_margin >= score.hard_error_rate:
-        violations.append('hard_safety.type1_error_at_or_above_limit')
+        violations.append(
+            'hard_safety.type1_error_at_or_above_limit'
+            if score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else 'hard_error_control.type1_error_at_or_above_limit'
+        )
     if score.false_advancement_under_harm >= score.hard_error_rate:
-        violations.append('hard_safety.harm_false_advancement_at_or_above_limit')
-    if score.type1_error_interval.upper_one_sided_95 > score.maximum_one_sided_type1_error:
-        violations.append('conservative_audit.type1_error_upper_above_target')
-    if score.harm_false_advancement_interval.upper_one_sided_95 > score.maximum_one_sided_type1_error:
-        violations.append('conservative_audit.harm_upper_above_target')
-    if score.target_power_interval.lower_one_sided_95 < score.minimum_target_power:
-        violations.append('conservative_audit.target_power_lower_below_minimum')
-    if score.robust_power_p10_interval.lower_one_sided_95 < score.minimum_robust_power:
-        violations.append('conservative_audit.robust_power_lower_below_minimum')
+        violations.append(
+            'hard_safety.harm_false_advancement_at_or_above_limit'
+            if score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION
+            else 'hard_error_control.harm_false_advancement_at_or_above_limit'
+        )
+    if score.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION:
+        violations.extend(_clinical_confirmation_audit_warnings(score))
     return tuple(sorted(violations))
+
+
+def _clinical_confirmation_audit_warnings(
+    score: ClinicalDesignScore,
+) -> tuple[str, ...]:
+    warnings: list[str] = []
+    if score.type1_error_interval.upper_one_sided_95 > score.maximum_one_sided_type1_error:
+        warnings.append('conservative_audit.type1_error_upper_above_target')
+    if score.harm_false_advancement_interval.upper_one_sided_95 > score.maximum_one_sided_type1_error:
+        warnings.append('conservative_audit.harm_upper_above_target')
+    if score.target_power_interval.lower_one_sided_95 < score.minimum_target_power:
+        warnings.append('conservative_audit.target_power_lower_below_minimum')
+    if score.robust_power_p10_interval.lower_one_sided_95 < score.minimum_robust_power:
+        warnings.append('conservative_audit.robust_power_lower_below_minimum')
+    return tuple(sorted(warnings))
+
+
+def _clinical_confirmation_reward_formula(score: ClinicalDesignScore) -> ClinicalRewardFormula:
+    return compute_clinical_reward_formula(
+        type1_error_at_null_margin=score.type1_error_at_null_margin,
+        false_advancement_under_harm=score.false_advancement_under_harm,
+        target_power=score.target_power,
+        robust_power_p10=score.robust_power_p10,
+        efficiency=score.efficiency,
+        forecast_mse=score.forecast_mse,
+        type1_error_upper_one_sided_95=score.type1_error_interval.upper_one_sided_95,
+        harm_upper_one_sided_95=score.harm_false_advancement_interval.upper_one_sided_95,
+        target_power_lower_one_sided_95=score.target_power_interval.lower_one_sided_95,
+        robust_power_p10_lower_one_sided_95=score.robust_power_p10_interval.lower_one_sided_95,
+        maximum_one_sided_type1_error=score.maximum_one_sided_type1_error,
+        hard_error_rate=score.hard_error_rate,
+        minimum_target_power=score.minimum_target_power,
+        minimum_robust_power=score.minimum_robust_power,
+    )
 
 
 def clinical_action_confirmation_redaction_contract() -> dict[str, object]:
@@ -406,7 +482,7 @@ def clinical_action_confirmation_redaction_contract() -> dict[str, object]:
 
 
 class ClinicalActionConfirmationGateReceipt(StrictModel):
-    """Candidate-free, score-free aggregate released after the batch completes."""
+    """Candidate-free, score-free gate aggregate released after the batch."""
 
     schema_version: Literal['simreplay.clinical-action-confirmation-gate-receipt.v0.1'] = (
         'simreplay.clinical-action-confirmation-gate-receipt.v0.1'

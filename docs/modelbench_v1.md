@@ -175,12 +175,26 @@ remain separate.
 ## Scoring, failures, and uncertainty
 
 The episode reward combines error control, target power, robustness, efficiency, and calibration of
-the six operating-characteristic forecasts. Reward V0.2 measures efficiency over an equal 25%
-mixture of null-boundary, true-harm, target, and robustness bank kinds (with scenario weighting
-inside each kind). This prevents an oversized design from appearing cheap merely because it stops
-early when the vaccine works while consuming maximum resources under null or harmful effects. The
-model's six resource/operating-characteristic forecasts remain target-world forecasts and are
-scored separately for calibration. At suite level:
+the six operating-characteristic forecasts. Reward V0.3 makes the first three point-estimate
+requirements non-compensable. If any error-control, target-power, or robust-power target is missed,
+the reward is strictly below `0.5` and depends only on progress toward the weakest constraint.
+Meeting all point targets moves the reward to at least `0.5`; resource efficiency and forecast
+calibration can improve it only above that boundary.
+
+V0.3 measures efficiency over an equal 25% mixture of null-boundary, true-harm, target, and
+robustness bank kinds (with scenario weighting inside each kind). This prevents an oversized design
+from appearing cheap merely because it stops early when the vaccine works while consuming maximum
+resources under null or harmful effects. The model's six resource/operating-characteristic
+forecasts remain target-world forecasts and are scored separately for calibration.
+
+A conservative shadow repeats the constraint-first calculation with one-sided safety upper bounds
+and power lower bounds. On the small development banks, a conservative miss is an uncertainty
+warning/audit signal rather than a point-reward constraint failure; otherwise limited Monte Carlo
+precision would reject designs even after observing zero errors. Release certification needs its
+own predeclared, sufficiently large bank and confidence-bound gate.
+
+New suites write V0.3. Historical V0.2 records remain readable and are validated under their exact
+original formula rather than being silently migrated. At suite level:
 
 1. episode weights are normalized within each generator family;
 2. families are macro-averaged within each historical-anchor scientific cluster, then the primary

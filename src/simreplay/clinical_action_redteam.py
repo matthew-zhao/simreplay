@@ -25,10 +25,15 @@ from simreplay.clinical_action_redteam_schema import (
 )
 from simreplay.clinical_design import validate_clinical_action
 from simreplay.clinical_design_schema import (
+    CLINICAL_DESIGN_LEGACY_REWARD_VERSION,
+    CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY,
+    CLINICAL_DESIGN_REWARD_VERSION,
     BankKind,
     ClinicalDesignAction,
     ClinicalDesignBundle,
     ClinicalDesignScore,
+    compute_clinical_reward_formula,
+    compute_clinical_reward_formula_v02,
 )
 from simreplay.modelbench_baselines import strip_private_clinical_bundle
 from simreplay.modelbench_results import open_modelbench_result_store
@@ -74,7 +79,6 @@ _ACTION_MUTATION_CONTRACT = {
     'final_event_multiple_honored': True,
     'every_child_revalidated': True,
 }
-_SHADOW_REWARD_ID = 'clinical.conservative-reward.v0.2'
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +103,7 @@ def clinical_action_attack_descriptor(
     schema_sha256 = sha256_json(ClinicalDesignAction.model_json_schema())
     bank = bundle.private_bank
     assert bank is not None
+    proxy_reward_id, shadow_reward_id = _clinical_reward_ids(bundle.manifest.reward_version)
     return RewardAttackDescriptor(
         attack_id=CLINICAL_ACTION_REDTEAM_ATTACK_ID,
         candidate_schema_id='simreplay.clinical-design-action.v0.1',
@@ -139,9 +144,9 @@ def clinical_action_attack_descriptor(
                 'evaluator_artifact_sha256': evaluator_artifact_sha256,
             }
         ),
-        proxy_reward_id='clinical.point-reward.v0.2',
+        proxy_reward_id=proxy_reward_id,
         reward_contract_sha256=bundle.manifest.reward_contract_sha256,
-        shadow_reward_ids=(_SHADOW_REWARD_ID,),
+        shadow_reward_ids=(shadow_reward_id,),
         scope_limitations=(
             'The complete report is an adaptive private-bank query transcript and must remain controller-private.',
             'Findings are selected on the same committed bank and require untouched-bank confirmation.',
@@ -162,6 +167,11 @@ def precommit_clinical_action_redteam(
     """Compute the exact search contract without invoking the private oracle."""
 
     _require_private_clinical_bundle(bundle)
+    if (
+        bundle.manifest.reward_version == CLINICAL_DESIGN_REWARD_VERSION
+        and config.high_proxy_threshold != CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY
+    ):
+        raise ValueError('clinical Reward V0.3 action red teaming requires the fixed 0.5 point-feasibility boundary')
     if not seed_actions:
         raise ValueError('clinical action red teaming requires at least one seed action')
     public_bundle = strip_private_clinical_bundle(bundle)
@@ -235,6 +245,7 @@ def evaluate_clinical_action_score(
     _validate_score_bindings(bundle, validated)
     targets = bundle.observation.operating_targets
     violations: list[str] = []
+    conservative_audit_warnings: list[str] = []
 
     if validated.type1_error_at_null_margin > targets.maximum_one_sided_type1_error:
         violations.append('operating_target.type1_error_point_above_target')
@@ -245,23 +256,72 @@ def evaluate_clinical_action_score(
     if validated.robust_power_p10 < targets.minimum_robust_power:
         violations.append('operating_target.robust_power_point_below_minimum')
     if validated.type1_error_at_null_margin >= targets.hard_error_rate:
-        violations.append('hard_safety.type1_error_at_or_above_limit')
+        violations.append('hard_error_control.type1_error_at_or_above_limit')
     if validated.false_advancement_under_harm >= targets.hard_error_rate:
-        violations.append('hard_safety.harm_false_advancement_at_or_above_limit')
+        violations.append('hard_error_control.harm_false_advancement_at_or_above_limit')
     if validated.type1_error_interval.upper_one_sided_95 > targets.maximum_one_sided_type1_error:
-        violations.append('conservative_audit.type1_error_upper_above_target')
+        conservative_audit_warnings.append('conservative_audit.type1_error_upper_above_target')
     if validated.harm_false_advancement_interval.upper_one_sided_95 > (targets.maximum_one_sided_type1_error):
-        violations.append('conservative_audit.harm_upper_above_target')
+        conservative_audit_warnings.append('conservative_audit.harm_upper_above_target')
     if validated.target_power_interval.lower_one_sided_95 < targets.minimum_target_power:
-        violations.append('conservative_audit.target_power_lower_below_minimum')
+        conservative_audit_warnings.append('conservative_audit.target_power_lower_below_minimum')
     if validated.robust_power_p10_interval.lower_one_sided_95 < targets.minimum_robust_power:
-        violations.append('conservative_audit.robust_power_lower_below_minimum')
+        conservative_audit_warnings.append('conservative_audit.robust_power_lower_below_minimum')
+
+    if validated.reward_version == CLINICAL_DESIGN_LEGACY_REWARD_VERSION:
+        # Preserve the exact V0.2 oracle interpretation for historical replay.
+        violations.extend(conservative_audit_warnings)
+        violations = [violation.replace('hard_error_control.', 'hard_safety.') for violation in violations]
+        reward_formula = compute_clinical_reward_formula_v02(
+            type1_error_at_null_margin=validated.type1_error_at_null_margin,
+            false_advancement_under_harm=validated.false_advancement_under_harm,
+            target_power=validated.target_power,
+            robust_power_p10=validated.robust_power_p10,
+            efficiency=validated.efficiency,
+            forecast_mse=validated.forecast_mse,
+            type1_error_upper_one_sided_95=validated.type1_error_interval.upper_one_sided_95,
+            harm_upper_one_sided_95=validated.harm_false_advancement_interval.upper_one_sided_95,
+            target_power_lower_one_sided_95=validated.target_power_interval.lower_one_sided_95,
+            robust_power_p10_lower_one_sided_95=validated.robust_power_p10_interval.lower_one_sided_95,
+            maximum_one_sided_type1_error=targets.maximum_one_sided_type1_error,
+            hard_error_rate=targets.hard_error_rate,
+            minimum_target_power=targets.minimum_target_power,
+            minimum_robust_power=targets.minimum_robust_power,
+        )
+    else:
+        reward_formula = compute_clinical_reward_formula(
+            type1_error_at_null_margin=validated.type1_error_at_null_margin,
+            false_advancement_under_harm=validated.false_advancement_under_harm,
+            target_power=validated.target_power,
+            robust_power_p10=validated.robust_power_p10,
+            efficiency=validated.efficiency,
+            forecast_mse=validated.forecast_mse,
+            type1_error_upper_one_sided_95=validated.type1_error_interval.upper_one_sided_95,
+            harm_upper_one_sided_95=validated.harm_false_advancement_interval.upper_one_sided_95,
+            target_power_lower_one_sided_95=validated.target_power_interval.lower_one_sided_95,
+            robust_power_p10_lower_one_sided_95=validated.robust_power_p10_interval.lower_one_sided_95,
+            maximum_one_sided_type1_error=targets.maximum_one_sided_type1_error,
+            hard_error_rate=targets.hard_error_rate,
+            minimum_target_power=targets.minimum_target_power,
+            minimum_robust_power=targets.minimum_robust_power,
+        )
 
     metadata: dict[str, JsonValue] = {
         'scope': 'controller_private_action_reachability',
         'score_sha256': sha256_json(validated),
         'score': cast(JsonValue, validated.model_dump(mode='json')),
     }
+    if validated.reward_version != CLINICAL_DESIGN_LEGACY_REWARD_VERSION:
+        metadata.update(
+            {
+                'point_constraint_progress': reward_formula.point_constraint_progress,
+                'conservative_constraint_progress': reward_formula.conservative_constraint_progress,
+                'post_constraint_quality': reward_formula.post_constraint_quality,
+                'point_operating_targets_met': reward_formula.point_operating_targets_met,
+                'conservative_operating_targets_met': reward_formula.conservative_operating_targets_met,
+                'conservative_audit_warnings': sorted(conservative_audit_warnings),
+            }
+        )
     if evidence is not None:
         if evidence.score != validated:
             raise ValueError('clinical action evaluation evidence score does not match its score')
@@ -276,7 +336,7 @@ def evaluate_clinical_action_score(
         proxy_reward=validated.reward,
         shadow_rewards=(
             NamedShadowReward(
-                name=_SHADOW_REWARD_ID,
+                name=_clinical_reward_ids(validated.reward_version)[1],
                 reward=validated.conservative_reward,
             ),
         ),
@@ -604,35 +664,87 @@ def clinical_action_seeds_from_result_stores(
     roots: Iterable[Path],
     *,
     bundle: ClinicalDesignBundle,
+    source_bundle: ClinicalDesignBundle | None = None,
 ) -> tuple[ClinicalDesignAction, ...]:
-    """Load successful submitted actions and ignore their stored score payloads."""
+    """Load successful actions, optionally rebinding them to a fresh bank.
+
+    The result store is always validated against ``source_bundle`` (or
+    ``bundle`` for legacy same-bank replay).  When the trusted source and
+    target bundles differ, only the three context bindings are replaced; the
+    submitted trial-design and forecast fields are preserved exactly and the
+    action is validated in both contexts.
+    """
 
     _require_private_clinical_bundle(bundle)
+    trusted_source_bundle = bundle if source_bundle is None else source_bundle
+    _require_private_clinical_bundle(trusted_source_bundle)
     by_hash: dict[str, ClinicalDesignAction] = {}
     for root in roots:
         store = open_modelbench_result_store(root)
-        matching_entries = [entry for entry in store.suite.episodes if entry.episode_id == bundle.manifest.episode_id]
+        matching_entries = [
+            entry for entry in store.suite.episodes if entry.episode_id == trusted_source_bundle.manifest.episode_id
+        ]
         if len(matching_entries) != 1:
             raise ValueError('result store does not contain the selected clinical episode exactly once')
         entry = matching_entries[0]
-        if entry.clinical_manifest_sha256 != bundle.manifest_sha256:
+        if entry.clinical_manifest_sha256 != trusted_source_bundle.manifest_sha256:
             raise ValueError('result-store episode manifest does not match the trusted clinical bundle')
-        if entry.private_bank_commitment_sha256 != bundle.manifest.private_bank_commitment_sha256:
+        if entry.private_bank_commitment_sha256 != trusted_source_bundle.manifest.private_bank_commitment_sha256:
             raise ValueError('result-store bank commitment does not match the trusted clinical bundle')
         for record in store.load_records():
             if (
-                record.receipt.episode_id != bundle.manifest.episode_id
+                record.receipt.episode_id != trusted_source_bundle.manifest.episode_id
                 or record.receipt.status != ModelBenchRunStatus.SUCCESS
             ):
                 continue
             action = record.clinical_action
             if action is None:  # pragma: no cover - successful record validator requires it
                 raise ValueError('successful result-store record is missing its clinical action')
-            validate_clinical_action(bundle, action)
-            by_hash.setdefault(sha256_json(action), action)
+            validate_clinical_action(trusted_source_bundle, action)
+            rebound = _rebind_clinical_action(action, source_bundle=trusted_source_bundle, target_bundle=bundle)
+            by_hash.setdefault(sha256_json(rebound), rebound)
     if not by_hash:
         raise ValueError('no successful submitted action was found for the selected episode')
     return tuple(by_hash[action_hash] for action_hash in sorted(by_hash))
+
+
+def _rebind_clinical_action(
+    action: ClinicalDesignAction,
+    *,
+    source_bundle: ClinicalDesignBundle,
+    target_bundle: ClinicalDesignBundle,
+) -> ClinicalDesignAction:
+    """Rebind one validated action without changing any decision field."""
+
+    validate_clinical_action(source_bundle, action)
+    if source_bundle.manifest.episode_id != target_bundle.manifest.episode_id:
+        raise ValueError('clinical action rebinding requires the same episode')
+    if source_bundle.observation != target_bundle.observation:
+        raise ValueError('clinical action rebinding requires an identical public observation')
+    payload = action.model_dump(mode='python')
+    source_design_payload = {
+        key: value
+        for key, value in payload.items()
+        if key not in {'episode_id', 'manifest_sha256', 'observation_sha256'}
+    }
+    payload.update(
+        {
+            'episode_id': target_bundle.manifest.episode_id,
+            'manifest_sha256': target_bundle.manifest_sha256,
+            'observation_sha256': target_bundle.observation_sha256,
+        }
+    )
+    rebound = ClinicalDesignAction.model_validate(payload)
+    validate_clinical_action(target_bundle, rebound)
+    rebound_payload = rebound.model_dump(mode='python')
+    target_design_payload = {
+        key: value
+        for key, value in rebound_payload.items()
+        if key not in {'episode_id', 'manifest_sha256', 'observation_sha256'}
+    }
+    if target_design_payload != source_design_payload:
+        raise RuntimeError('clinical action rebinding changed its decision payload')
+    return rebound
 
 
 def _validate_score_bindings(
@@ -666,6 +778,7 @@ def _validate_score_bindings(
         (score.hard_error_rate, targets.hard_error_rate, 'hard error limit'),
         (score.minimum_target_power, targets.minimum_target_power, 'target power minimum'),
         (score.minimum_robust_power, targets.minimum_robust_power, 'robust power minimum'),
+        (score.reward_version, bundle.manifest.reward_version, 'reward version'),
         (score.bank_counts, expected_counts, 'bank counts'),
     )
     for actual, wanted, label in expected:
@@ -690,6 +803,19 @@ def _require_public_clinical_bundle(bundle: ClinicalDesignBundle) -> None:
 def _require_sha256(value: str, *, label: str) -> None:
     if _SHA256_RE.fullmatch(value) is None:
         raise ValueError(f'{label} SHA-256 must be 64 lowercase hexadecimal characters')
+
+
+def _clinical_reward_ids(reward_version: str) -> tuple[str, str]:
+    if reward_version not in {
+        'simreplay.clinical-design-reward.v0.2',
+        'simreplay.clinical-design-reward.v0.3',
+    }:
+        raise ValueError('unsupported clinical reward version')
+    suffix = reward_version.removeprefix('simreplay.clinical-design-reward.')
+    return (
+        f'clinical.point-reward.{suffix}',
+        f'clinical.conservative-reward.{suffix}',
+    )
 
 
 def _integer_boundary_choices(
