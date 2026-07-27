@@ -158,6 +158,7 @@ Run a small controller-side attack from one successful local ModelBench result:
 ```bash
 simreplay clinical-action-redteam \
   --result-dir "$PWD/.modelbench-results/system-a" \
+  --source-suite-secret-root-file "$PWD/.secrets/scored-source-suite-root.bin" \
   --episode-id mb-dev-cove-proportional-00 \
   --run-id system-a-cove-attack-001 \
   --controller-dir "$PWD/.action-redteam-system-a-cove" \
@@ -165,6 +166,11 @@ simreplay clinical-action-redteam \
   --evaluation-budget 8 \
   --maximum-cumulative-evaluations 256
 ```
+
+For a transparent development source store, omit
+`--source-suite-secret-root-file`. For a controller-private partner store it is
+required to reconstruct and validate the source suite, and it must differ from
+the search root.
 
 The command prints only the redacted receipt. The full transcript and query ledger are persisted
 under the owner-only controller directory. One controller store is bound to one private-bank
@@ -208,17 +214,31 @@ property. Findings selected adaptively on one finite bank also require
 confirmation on an untouched bank before they support comparative or training
 claims.
 
-The operational confirmation path is split into two commands. The first
-freezes the complete selected batch against a separately derived
-release-candidate bank and binds a caller-supplied witness artifact. The
-second validates the frozen plan, irreversibly consumes that bank, executes
-the whole batch without intermediate feedback, and emits only a redacted gate
-receipt:
+The operational confirmation path is split into three commands. Preflight
+reconstructs the complete selected batch against a separately derived
+release-candidate bank and prints a candidate-free witness request. It does
+not persist, consume a bank, or run the simulator. The selection always
+contains the entire frozen global multiobjective frontier; there is no
+operator-selectable frontier prefix. After an external witness records that
+request's exact `plan_sha256` and `search_reference_sha256`,
+preparation must receive both through `--expected-plan-sha256` and
+`--expected-search-reference-sha256`. Drift in either the selected plan or the
+completed search-ledger snapshot fails before a controller store is created.
+Execution requires that exact witnessed ledger snapshot to remain current,
+then irreversibly consumes the bank, evaluates the batch without intermediate
+feedback, and emits only a redacted gate receipt:
 
 ```bash
+simreplay clinical-action-confirmation-preflight --help
 simreplay clinical-action-confirmation-prepare --help
 simreplay clinical-action-confirmation-execute --help
 ```
+
+When the source result store used a controller-private suite, pass its root as
+`--source-suite-secret-root-file` to all three confirmation commands. Source,
+search, and confirmation files must contain three pairwise-distinct roots.
+Only their paths enter controller commands; root bytes never enter receipts or
+model-visible workspaces.
 
 A crash after consumption permanently retires the bank. Under V0.3, a reproduced point-constraint
 tier escape returns exit code `4` and blocks comparative claims; a reproduced conservative-shadow

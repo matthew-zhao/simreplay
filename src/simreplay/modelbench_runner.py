@@ -83,7 +83,7 @@ class HarnessBinaryIdentity:
 
     executable: str
     reported_version: str
-    executable_sha256: str
+    executable_sha256: str | None
 
 
 def probe_harness_binary(executable: str, *, cwd: Path) -> HarnessBinaryIdentity:
@@ -130,6 +130,7 @@ def build_modelbench_system_spec(
     allowed_resolved_models: tuple[str, ...] = (),
     harness_executable_sha256: str | None = None,
     environment_artifact_sha256: str | None = None,
+    isolation_controller_executable_sha256: str | None = None,
     isolation_contract: DockerIsolationContract | None = None,
 ) -> ModelBenchSystemSpec:
     mapped_harness = _schema_harness(harness)
@@ -206,6 +207,7 @@ def build_modelbench_system_spec(
         invocation_contract_sha256=sha256_json(modelbench_system_protocol()),
         harness_executable_sha256=harness_executable_sha256,
         environment_artifact_sha256=environment_artifact_sha256,
+        isolation_controller_executable_sha256=isolation_controller_executable_sha256,
         allowed_resolved_models=allowed_resolved_models,
     )
 
@@ -219,10 +221,11 @@ def run_local_modelbench_episode(
     evaluator_adapter: ClinicalEvaluationAdapter,
     workspace: Path,
     harness_executor: HarnessExecutor | None = None,
+    run_id_override: str | None = None,
     shard_size: int = 128,
     maximum_workers: int = 4,
 ) -> ModelBenchEpisodeRun:
-    """Run one transparent episode through a real or scripted model harness.
+    """Run one local episode through a real or scripted model harness.
 
     The default executor shares the host process domain; the optional Docker
     executor adds a container boundary. Neither local path can issue a sealed score.
@@ -255,7 +258,7 @@ def run_local_modelbench_episode(
         raise ValueError('ModelBench clinical bundle does not match its suite commitment')
     write_modelbench_public_package(package, public_workspace)
 
-    run_id = f'{system.system_id}-{episode.spec.episode_id}'
+    run_id = run_id_override or f'{system.system_id}-{episode.spec.episode_id}'
     request = HarnessRunRequest(
         run_id=run_id,
         episode_id=episode.spec.episode_id,

@@ -13,6 +13,7 @@ import simreplay.clinical_action_confirmation_cli as confirmation_cli_module
 from simreplay.clinical_action_confirmation_cli import (
     _read_owner_only_confirmation_root,
     execute_prepared_clinical_action_confirmation,
+    prepare_clinical_action_confirmation,
     read_owner_only_search_root,
 )
 from simreplay.clinical_action_evaluator import ClinicalEvaluationAdapter
@@ -232,6 +233,10 @@ def test_prepare_cli_requires_exact_hash_and_prints_only_summary(
             'search-001',
             '--expected-search-private-run-sha256',
             '1' * 64,
+            '--expected-plan-sha256',
+            '3' * 64,
+            '--expected-search-reference-sha256',
+            '4' * 64,
             '--confirmation-controller-dir',
             str(tmp_path / 'confirmation'),
             '--search-secret-root-file',
@@ -257,12 +262,167 @@ def test_prepare_cli_requires_exact_hash_and_prints_only_summary(
 
     assert status == 0
     assert captured['expected_search_private_run_sha256'] == '1' * 64
+    assert captured['expected_plan_sha256'] == '3' * 64
+    assert captured['expected_search_reference_sha256'] == '4' * 64
     assert captured['external_witness_artifact_sha256'] == '2' * 64
     assert captured['search_secret_root_file'] == tmp_path / 'search-root.bin'
     assert captured['witness_attested_at'] == datetime(2026, 7, 26, 20, 0, tzinfo=UTC)
     payload = json.loads(capsys.readouterr().out)
     assert payload['lifecycle_state'] == 'prepared'
     assert 'candidate_hash' not in json.dumps(payload)
+
+
+def test_preflight_cli_prints_candidate_free_read_only_witness_request(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_preflight(**kwargs):
+        captured.update(kwargs)
+        return _Printable(
+            {
+                'operation': 'read_only_confirmation_plan_preflight',
+                'side_effects': 'none_no_persistence_no_bank_consumption_no_simulator_queries',
+                'plan_sha256': '3' * 64,
+                'search_reference_sha256': '4' * 64,
+                'selected_candidate_count': 4,
+                'candidate_actions_withheld': True,
+                'candidate_hashes_withheld': True,
+                'official_score_eligible': False,
+            }
+        )
+
+    monkeypatch.setattr(cli_module, '_modelbench_engine', lambda _image: (object(), _engine()))
+    monkeypatch.setattr(
+        cli_module,
+        'preflight_clinical_action_confirmation',
+        fake_preflight,
+    )
+    status = cli_module.main(
+        [
+            'clinical-action-confirmation-preflight',
+            '--result-dir',
+            str(tmp_path / 'results'),
+            '--search-controller-dir',
+            str(tmp_path / 'search'),
+            '--search-run-id',
+            'search-001',
+            '--expected-search-private-run-sha256',
+            '1' * 64,
+            '--search-secret-root-file',
+            str(tmp_path / 'search-root.bin'),
+            '--confirmation-secret-root-file',
+            str(tmp_path / 'confirmation-root.bin'),
+            '--confirmation-run-id',
+            'confirmation-001',
+        ]
+    )
+
+    assert status == 0
+    assert captured['confirmation_run_id'] == 'confirmation-001'
+    payload = json.loads(capsys.readouterr().out)
+    assert payload['plan_sha256'] == '3' * 64
+    assert payload['search_reference_sha256'] == '4' * 64
+    assert payload['candidate_actions_withheld'] is True
+    assert payload['candidate_hashes_withheld'] is True
+    serialized = json.dumps(payload)
+    assert 'candidate_sha256' not in serialized
+    assert '"selections"' not in serialized
+    assert '"action"' not in serialized
+
+
+def test_preflight_cli_rejects_frontier_prefix_override_before_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    dispatched = False
+
+    def record_dispatch(**_kwargs):
+        nonlocal dispatched
+        dispatched = True
+        raise AssertionError('removed frontier-prefix option must not dispatch')
+
+    monkeypatch.setattr(
+        cli_module,
+        'preflight_clinical_action_confirmation',
+        record_dispatch,
+    )
+    with pytest.raises(SystemExit):
+        cli_module.main(
+            [
+                'clinical-action-confirmation-preflight',
+                '--result-dir',
+                str(tmp_path / 'results'),
+                '--search-controller-dir',
+                str(tmp_path / 'search'),
+                '--search-run-id',
+                'search-001',
+                '--expected-search-private-run-sha256',
+                '1' * 64,
+                '--search-secret-root-file',
+                str(tmp_path / 'search-root.bin'),
+                '--confirmation-secret-root-file',
+                str(tmp_path / 'confirmation-root.bin'),
+                '--confirmation-run-id',
+                'confirmation-001',
+                '--frontier-confirmation-count',
+                '1',
+            ]
+        )
+
+    assert not dispatched
+    assert not (tmp_path / 'confirmation-controller').exists()
+
+
+def test_prepare_rejects_witnessed_plan_drift_before_store_creation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store_created = False
+
+    monkeypatch.setattr(
+        confirmation_cli_module,
+        '_reconstruct_confirmation_plan',
+        lambda **_kwargs: (object(), object(), object()),
+    )
+    monkeypatch.setattr(confirmation_cli_module, 'sha256_json', lambda _value: '3' * 64)
+
+    def record_store_creation(*_args, **_kwargs):
+        nonlocal store_created
+        store_created = True
+        raise AssertionError('store must not be created after witnessed plan drift')
+
+    monkeypatch.setattr(
+        confirmation_cli_module,
+        'initialize_clinical_action_confirmation_store',
+        record_store_creation,
+    )
+
+    with pytest.raises(ValueError, match='externally witnessed expected plan'):
+        prepare_clinical_action_confirmation(
+            result_directory=tmp_path / 'results',
+            search_controller_directory=tmp_path / 'search',
+            search_run_id='search-001',
+            expected_search_private_run_sha256='1' * 64,
+            expected_plan_sha256='4' * 64,
+            expected_search_reference_sha256='5' * 64,
+            confirmation_controller_directory=tmp_path / 'confirmation',
+            search_secret_root_file=tmp_path / 'search-root.bin',
+            confirmation_secret_root_file=tmp_path / 'confirmation-root.bin',
+            confirmation_run_id='confirmation-001',
+            confirmation_store_id='confirmation-store-001',
+            witness_attestation_id='attestation-001',
+            witness_id='witness-001',
+            operator_id='operator-001',
+            external_witness_artifact_sha256='2' * 64,
+            witness_attested_at=datetime(2026, 7, 26, 20, 0, tzinfo=UTC),
+            engine_descriptor=_engine(),
+        )
+
+    assert not store_created
+    assert not (tmp_path / 'confirmation').exists()
 
 
 def test_execute_cli_returns_nonzero_on_gate_failure_and_prints_redacted_receipt(
@@ -336,6 +496,10 @@ def test_prepare_cli_rejects_noncanonical_expected_hash(tmp_path: Path) -> None:
                 'search-001',
                 '--expected-search-private-run-sha256',
                 'A' * 64,
+                '--expected-plan-sha256',
+                '3' * 64,
+                '--expected-search-reference-sha256',
+                '4' * 64,
                 '--confirmation-controller-dir',
                 str(tmp_path / 'confirmation'),
                 '--search-secret-root-file',

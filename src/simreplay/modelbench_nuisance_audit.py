@@ -26,6 +26,10 @@ from simreplay.clinical_design_schema import (
     ClinicalDesignObservation,
     ClinicalDesignScore,
 )
+from simreplay.modelbench_matrix import (
+    ModelBenchMatrixSelection,
+    select_modelbench_matrix_episode_ids,
+)
 from simreplay.modelbench_nuisance_audit_schema import (
     ModelBenchNuisanceAuditPlan,
     ModelBenchNuisanceGateReceipt,
@@ -117,6 +121,13 @@ def select_nuisance_base_episode_ids(
 
     if len(feasibility_episode_ids) != 20 or len(set(feasibility_episode_ids)) != 20:
         raise ValueError('nuisance selection requires the frozen 20 distinct feasibility episodes')
+    expected_feasibility_episode_ids = select_modelbench_matrix_episode_ids(
+        suite,
+        ModelBenchMatrixSelection.PILOT,
+        pilot_episode_count=20,
+    )
+    if feasibility_episode_ids != expected_feasibility_episode_ids:
+        raise ValueError('nuisance selection requires the exact deterministic 20-episode matrix pilot selection')
     entries_by_id = {entry.episode_id: entry for entry in suite.episodes}
     if any(episode_id not in entries_by_id for episode_id in feasibility_episode_ids):
         raise ValueError('nuisance feasibility subset contains an episode outside the suite')

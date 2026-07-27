@@ -362,8 +362,14 @@ For a model comparison, pass a controller-held root of at least 32 random bytes 
 `build_modelbench_suite(..., suite_secret_root=root)`, then use
 `generated_suite.build_episode(..., suite_secret_root=root)` for each run. Domain-separated HMAC
 derivation gives every episode a reproducible but non-public bank key and seed root. The root must
-remain only in an isolated long-lived controller—not in the repository, model workspace, command
-line, inherited environment, or a same-user file the harness can search. Omitting the root retains
+remain only in an isolated controller—not in the repository, model workspace,
+inherited environment, or any mount the harness can search. The operational
+matrix stores exactly 32 raw bytes in an owner-only, no-symlink file outside
+all controller outputs. Its absolute path is passed shell-free between trusted
+controller processes, but the bytes are never placed in argv, receipts, logs,
+or the isolated model worker. Controller-private mode also forbids host harness
+probing and requires a frozen Docker isolation contract and controller-selected
+Docker executable. Omitting the root retains
 the deterministic transparent defaults for conformance and debugging; those exact banks are
 reconstructible from public code and must not support a claimed leaderboard ranking.
 

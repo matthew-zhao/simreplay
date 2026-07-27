@@ -1,4 +1,4 @@
-"""Resumable local matrix scheduling for transparent ModelBench tiers.
+"""Resumable local matrix scheduling for transparent or controller-private tiers.
 
 The controller deliberately delegates every scientific run to the existing
 ``simreplay modelbench-run`` command.  It only owns scheduling, fresh workspace
@@ -24,8 +24,14 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from simreplay.canonical import canonical_json_bytes, sha256_bytes, sha256_json
+from simreplay.canonical import canonical_json_bytes, sha256_bytes, sha256_file, sha256_json
 from simreplay.engine import ProcessResult, run_process
+from simreplay.modelbench_isolation import DockerIsolationContract
+from simreplay.modelbench_private import (
+    ModelBenchSuiteBankMode,
+    read_owner_only_modelbench_suite_root,
+    require_path_outside,
+)
 from simreplay.modelbench_results import ModelBenchResultStore, open_modelbench_result_store
 from simreplay.modelbench_schema import (
     ModelBenchHarness,
@@ -35,9 +41,9 @@ from simreplay.modelbench_schema import (
 from simreplay.schema import SHA256_PATTERN, StrictModel
 
 MODELBENCH_MATRIX_DEFINITION_VERSION = 'simreplay.modelbench-matrix-definition.v0.1'
-MODELBENCH_MATRIX_PLAN_VERSION = 'simreplay.modelbench-matrix-plan.v0.1'
-MODELBENCH_MATRIX_EVENT_VERSION = 'simreplay.modelbench-matrix-controller-event.v0.1'
-MODELBENCH_MATRIX_SUMMARY_VERSION = 'simreplay.modelbench-matrix-summary.v0.1'
+MODELBENCH_MATRIX_PLAN_VERSION = 'simreplay.modelbench-matrix-plan.v0.2'
+MODELBENCH_MATRIX_EVENT_VERSION = 'simreplay.modelbench-matrix-controller-event.v0.2'
+MODELBENCH_MATRIX_SUMMARY_VERSION = 'simreplay.modelbench-matrix-summary.v0.2'
 MODELBENCH_MATRIX_PILOT_SELECTION_VERSION = 'simreplay.modelbench-matrix-pilot-selection.v0.1'
 
 _DEFINITION_MAXIMUM_BYTES = 1024 * 1024
@@ -62,6 +68,14 @@ _OPTIONAL_SINGLE_ARGUMENTS = frozenset(
 _REPEATABLE_ARGUMENTS = frozenset({'--worker-env', '--allow-resolved-model'})
 _ALLOWED_SYSTEM_ARGUMENTS = _REQUIRED_SINGLE_ARGUMENTS | _OPTIONAL_SINGLE_ARGUMENTS | _REPEATABLE_ARGUMENTS
 _CONTROLLER_MANAGED_ARGUMENTS = frozenset({'--tier', '--episode', '--workspace', '--result-dir', '--image'})
+_PRIVATE_CONTROLLER_ARGUMENTS = frozenset(
+    {
+        '--suite-secret-root-file',
+        '--expected-suite-manifest-sha256',
+        '--expected-docker-executable-sha256',
+        '--expected-isolation-contract-sha256',
+    }
+)
 
 
 class ModelBenchMatrixSelection(str, enum.Enum):
@@ -124,6 +138,7 @@ class ModelBenchMatrixDefinition(StrictModel):
 class ModelBenchMatrixSystemPlan(StrictModel):
     system: ModelBenchMatrixSystem
     system_arguments_sha256: str = Field(pattern=SHA256_PATTERN)
+    isolation_contract_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     result_directory: Path
     selected_episode_ids: tuple[str, ...] = Field(min_length=1)
     recorded_episode_ids: tuple[str, ...]
@@ -148,7 +163,7 @@ class ModelBenchMatrixSystemPlan(StrictModel):
 
 
 class ModelBenchMatrixPlan(StrictModel):
-    schema_version: Literal['simreplay.modelbench-matrix-plan.v0.1'] = MODELBENCH_MATRIX_PLAN_VERSION
+    schema_version: Literal['simreplay.modelbench-matrix-plan.v0.2'] = MODELBENCH_MATRIX_PLAN_VERSION
     matrix_definition: ModelBenchMatrixDefinition
     matrix_definition_sha256: str = Field(pattern=SHA256_PATTERN)
     selection: ModelBenchMatrixSelection
@@ -159,6 +174,11 @@ class ModelBenchMatrixPlan(StrictModel):
     episode_selection_sha256: str = Field(pattern=SHA256_PATTERN)
     suite: ModelBenchSuiteManifest
     suite_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    suite_bank_mode: ModelBenchSuiteBankMode = ModelBenchSuiteBankMode.TRANSPARENT
+    suite_secret_root_file: Path | None = None
+    suite_bank_configuration_sha256: str = Field(pattern=SHA256_PATTERN)
+    controller_docker_executable: Path | None = None
+    controller_docker_executable_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     image: str = Field(min_length=1)
     controller_directory: Path
     maximum_parallel_systems: int = Field(ge=1, le=16)
@@ -170,6 +190,32 @@ class ModelBenchMatrixPlan(StrictModel):
             raise ValueError('ModelBench matrix definition hash does not match its content')
         if self.suite_manifest_sha256 != sha256_json(self.suite):
             raise ValueError('ModelBench matrix suite hash does not match its manifest')
+        if self.suite_bank_configuration_sha256 != modelbench_suite_bank_configuration_sha256(
+            self.suite,
+            mode=self.suite_bank_mode,
+            suite_secret_root_file=self.suite_secret_root_file,
+            controller_docker_executable=self.controller_docker_executable,
+            controller_docker_executable_sha256=self.controller_docker_executable_sha256,
+        ):
+            raise ValueError('ModelBench matrix suite-bank configuration hash does not match its metadata')
+        if self.suite_bank_mode == ModelBenchSuiteBankMode.TRANSPARENT:
+            if (
+                self.suite_secret_root_file is not None
+                or self.controller_docker_executable is not None
+                or self.controller_docker_executable_sha256 is not None
+            ):
+                raise ValueError('transparent ModelBench matrices cannot bind private controller files')
+            if any(system.isolation_contract_sha256 is not None for system in self.systems):
+                raise ValueError('transparent ModelBench plans cannot claim private isolation bindings')
+        else:
+            if self.suite_secret_root_file is None or not self.suite_secret_root_file.is_absolute():
+                raise ValueError('controller-private ModelBench matrices require an absolute suite-root path')
+            if self.controller_docker_executable is None or not self.controller_docker_executable.is_absolute():
+                raise ValueError('controller-private ModelBench matrices require an absolute Docker executable')
+            if self.controller_docker_executable_sha256 is None:
+                raise ValueError('controller-private ModelBench matrices require a Docker executable hash')
+            if any(system.isolation_contract_sha256 is None for system in self.systems):
+                raise ValueError('controller-private ModelBench systems require isolation-contract commitments')
         if not self.controller_directory.is_absolute():
             raise ValueError('ModelBench matrix controller directory must be absolute')
         expected_ids = tuple(system.system_id for system in self.matrix_definition.systems)
@@ -214,7 +260,7 @@ class ModelBenchMatrixPlan(StrictModel):
 class ModelBenchMatrixControllerEvent(StrictModel):
     """One append-only, credential-free local controller event."""
 
-    schema_version: Literal['simreplay.modelbench-matrix-controller-event.v0.1'] = MODELBENCH_MATRIX_EVENT_VERSION
+    schema_version: Literal['simreplay.modelbench-matrix-controller-event.v0.2'] = MODELBENCH_MATRIX_EVENT_VERSION
     controller_run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
     sequence_number: int = Field(gt=0)
     occurred_at: datetime
@@ -227,10 +273,13 @@ class ModelBenchMatrixControllerEvent(StrictModel):
     ]
     matrix_definition_sha256: str = Field(pattern=SHA256_PATTERN)
     suite_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    suite_bank_mode: ModelBenchSuiteBankMode
+    suite_bank_configuration_sha256: str = Field(pattern=SHA256_PATTERN)
     selection: ModelBenchMatrixSelection
     episode_selection_sha256: str = Field(pattern=SHA256_PATTERN)
     system_id: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9._-]+$')
     system_arguments_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    isolation_contract_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     episode_id: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9._-]+$')
     attempt_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     result_directory: Path | None = None
@@ -267,10 +316,12 @@ class ModelBenchMatrixControllerEvent(StrictModel):
 
 
 class ModelBenchMatrixExecutionSummary(StrictModel):
-    schema_version: Literal['simreplay.modelbench-matrix-summary.v0.1'] = MODELBENCH_MATRIX_SUMMARY_VERSION
+    schema_version: Literal['simreplay.modelbench-matrix-summary.v0.2'] = MODELBENCH_MATRIX_SUMMARY_VERSION
     controller_run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
     matrix_definition_sha256: str = Field(pattern=SHA256_PATTERN)
     suite_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    suite_bank_mode: ModelBenchSuiteBankMode
+    suite_bank_configuration_sha256: str = Field(pattern=SHA256_PATTERN)
     selection: ModelBenchMatrixSelection
     episode_selection_sha256: str = Field(pattern=SHA256_PATTERN)
     selected_episode_count: int = Field(gt=0)
@@ -366,6 +417,30 @@ def modelbench_matrix_episode_selection_sha256(
     )
 
 
+def modelbench_suite_bank_configuration_sha256(
+    suite: ModelBenchSuiteManifest,
+    *,
+    mode: ModelBenchSuiteBankMode,
+    suite_secret_root_file: Path | None,
+    controller_docker_executable: Path | None,
+    controller_docker_executable_sha256: str | None,
+) -> str:
+    """Commit private-mode metadata without hashing or persisting secret bytes."""
+
+    return sha256_json(
+        {
+            'schema_version': 'simreplay.modelbench-suite-bank-configuration.v0.1',
+            'suite_manifest_sha256': sha256_json(suite),
+            'mode': mode.value,
+            'suite_secret_root_file': (str(suite_secret_root_file) if suite_secret_root_file is not None else None),
+            'controller_docker_executable': (
+                str(controller_docker_executable) if controller_docker_executable is not None else None
+            ),
+            'controller_docker_executable_sha256': controller_docker_executable_sha256,
+        }
+    )
+
+
 def build_modelbench_matrix_plan(
     definition: ModelBenchMatrixDefinition,
     suite: ModelBenchSuiteManifest,
@@ -375,12 +450,35 @@ def build_modelbench_matrix_plan(
     image: str,
     pilot_episode_count: int = 20,
     maximum_parallel_systems: int = 1,
+    suite_secret_root_file: Path | None = None,
+    controller_docker_executable: Path | None = None,
+    controller_docker_executable_sha256: str | None = None,
 ) -> ModelBenchMatrixPlan:
     """Build a read-only plan, validating any existing result stores for resume."""
 
     if not 1 <= maximum_parallel_systems <= 16:
         raise ValueError('ModelBench matrix parallel system count must be between one and sixteen')
     controller_directory = _absolute_without_final_resolution(controller_directory)
+    if suite_secret_root_file is None:
+        suite_bank_mode = ModelBenchSuiteBankMode.TRANSPARENT
+        if controller_docker_executable is not None or controller_docker_executable_sha256 is not None:
+            raise ValueError('controller Docker bindings require a controller-private suite root')
+        suite_root_path = None
+    else:
+        suite_bank_mode = ModelBenchSuiteBankMode.CONTROLLER_PRIVATE
+        suite_root_path = _absolute_without_final_resolution(suite_secret_root_file)
+        read_owner_only_modelbench_suite_root(suite_root_path)
+        require_path_outside(
+            suite_root_path,
+            (('matrix controller directory', controller_directory),),
+        )
+        if controller_docker_executable is None or controller_docker_executable_sha256 is None:
+            raise ValueError('controller-private ModelBench matrices require a frozen controller Docker executable')
+        controller_docker_executable = _absolute_without_final_resolution(controller_docker_executable)
+        _validate_controller_docker_executable(
+            controller_docker_executable,
+            expected_sha256=controller_docker_executable_sha256,
+        )
     selected = select_modelbench_matrix_episode_ids(
         suite,
         selection,
@@ -388,15 +486,28 @@ def build_modelbench_matrix_plan(
     )
     systems: list[ModelBenchMatrixSystemPlan] = []
     for system in definition.systems:
+        isolation_contract_sha256 = (
+            _private_system_isolation_contract_sha256(system)
+            if suite_bank_mode == ModelBenchSuiteBankMode.CONTROLLER_PRIVATE
+            else None
+        )
         system_arguments_sha256 = sha256_json(system.modelbench_run_arguments)
         result_directory = _matrix_system_result_directory(controller_directory, suite, system)
-        recorded = _recorded_selected_episodes(result_directory, suite, system, selected)
+        recorded = _recorded_selected_episodes(
+            result_directory,
+            suite,
+            system,
+            selected,
+            expected_isolation_contract_sha256=isolation_contract_sha256,
+            expected_isolation_controller_executable_sha256=controller_docker_executable_sha256,
+        )
         recorded_set = set(recorded)
         pending = tuple(episode_id for episode_id in selected if episode_id not in recorded_set)
         systems.append(
             ModelBenchMatrixSystemPlan(
                 system=system,
                 system_arguments_sha256=system_arguments_sha256,
+                isolation_contract_sha256=isolation_contract_sha256,
                 result_directory=result_directory,
                 selected_episode_ids=selected,
                 recorded_episode_ids=recorded,
@@ -415,6 +526,17 @@ def build_modelbench_matrix_plan(
         ),
         suite=suite,
         suite_manifest_sha256=sha256_json(suite),
+        suite_bank_mode=suite_bank_mode,
+        suite_secret_root_file=suite_root_path,
+        suite_bank_configuration_sha256=modelbench_suite_bank_configuration_sha256(
+            suite,
+            mode=suite_bank_mode,
+            suite_secret_root_file=suite_root_path,
+            controller_docker_executable=controller_docker_executable,
+            controller_docker_executable_sha256=controller_docker_executable_sha256,
+        ),
+        controller_docker_executable=controller_docker_executable,
+        controller_docker_executable_sha256=controller_docker_executable_sha256,
         image=image,
         controller_directory=controller_directory,
         maximum_parallel_systems=maximum_parallel_systems,
@@ -483,6 +605,9 @@ def execute_modelbench_matrix(
             image=plan.image,
             pilot_episode_count=plan.pilot_episode_count,
             maximum_parallel_systems=plan.maximum_parallel_systems,
+            suite_secret_root_file=plan.suite_secret_root_file,
+            controller_docker_executable=plan.controller_docker_executable,
+            controller_docker_executable_sha256=plan.controller_docker_executable_sha256,
         )
         controller_run_id = uuid.uuid4().hex
         run_root = _make_exclusive_directory(controller / 'runs', controller_run_id)
@@ -530,6 +655,9 @@ def execute_modelbench_matrix(
                 image=refreshed.image,
                 pilot_episode_count=refreshed.pilot_episode_count,
                 maximum_parallel_systems=refreshed.maximum_parallel_systems,
+                suite_secret_root_file=refreshed.suite_secret_root_file,
+                controller_docker_executable=refreshed.controller_docker_executable,
+                controller_docker_executable_sha256=refreshed.controller_docker_executable_sha256,
             )
             complete = final_plan.pending_run_count == 0
             event_writer.write(
@@ -546,6 +674,8 @@ def execute_modelbench_matrix(
                 controller_run_id=controller_run_id,
                 matrix_definition_sha256=refreshed.matrix_definition_sha256,
                 suite_manifest_sha256=refreshed.suite_manifest_sha256,
+                suite_bank_mode=refreshed.suite_bank_mode,
+                suite_bank_configuration_sha256=refreshed.suite_bank_configuration_sha256,
                 selection=refreshed.selection,
                 episode_selection_sha256=refreshed.episode_selection_sha256,
                 selected_episode_count=len(refreshed.selected_episode_ids),
@@ -646,6 +776,8 @@ def _execute_system(
                         plan.suite,
                         system_plan.system,
                         system_plan.selected_episode_ids,
+                        expected_isolation_contract_sha256=system_plan.isolation_contract_sha256,
+                        expected_isolation_controller_executable_sha256=(plan.controller_docker_executable_sha256),
                     )
                     if episode_id not in recorded:
                         raise RuntimeError('successful modelbench-run did not append its episode record')
@@ -681,6 +813,8 @@ def _execute_system(
         plan.suite,
         system_plan.system,
         system_plan.selected_episode_ids,
+        expected_isolation_contract_sha256=system_plan.isolation_contract_sha256,
+        expected_isolation_controller_executable_sha256=plan.controller_docker_executable_sha256,
     )
     event_writer.write(
         event='system_finished',
@@ -726,11 +860,16 @@ class _ControllerEventWriter:
                     'event': event,
                     'matrix_definition_sha256': self._plan.matrix_definition_sha256,
                     'suite_manifest_sha256': self._plan.suite_manifest_sha256,
+                    'suite_bank_mode': self._plan.suite_bank_mode,
+                    'suite_bank_configuration_sha256': self._plan.suite_bank_configuration_sha256,
                     'selection': self._plan.selection,
                     'episode_selection_sha256': self._plan.episode_selection_sha256,
                     'system_id': system_plan.system.system_id if system_plan is not None else None,
                     'system_arguments_sha256': (
                         system_plan.system_arguments_sha256 if system_plan is not None else None
+                    ),
+                    'isolation_contract_sha256': (
+                        system_plan.isolation_contract_sha256 if system_plan is not None else None
                     ),
                     'result_directory': system_plan.result_directory if system_plan is not None else None,
                     **values,
@@ -756,7 +895,7 @@ def _modelbench_run_argv(
     workspace: Path,
 ) -> tuple[str, ...]:
     tier = 'conformance' if plan.selection == ModelBenchMatrixSelection.CONFORMANCE else 'development'
-    return (
+    managed = [
         str(executable),
         'modelbench-run',
         '--tier',
@@ -770,7 +909,27 @@ def _modelbench_run_argv(
         str(system_plan.result_directory),
         '--image',
         plan.image,
-    )
+        '--expected-suite-manifest-sha256',
+        plan.suite_manifest_sha256,
+    ]
+    if plan.suite_bank_mode == ModelBenchSuiteBankMode.CONTROLLER_PRIVATE:
+        assert plan.suite_secret_root_file is not None
+        assert plan.controller_docker_executable is not None
+        assert plan.controller_docker_executable_sha256 is not None
+        assert system_plan.isolation_contract_sha256 is not None
+        managed.extend(
+            (
+                '--suite-secret-root-file',
+                str(plan.suite_secret_root_file),
+                '--docker-executable',
+                str(plan.controller_docker_executable),
+                '--expected-docker-executable-sha256',
+                plan.controller_docker_executable_sha256,
+                '--expected-isolation-contract-sha256',
+                system_plan.isolation_contract_sha256,
+            )
+        )
+    return tuple(managed)
 
 
 def _recorded_selected_episodes(
@@ -778,6 +937,9 @@ def _recorded_selected_episodes(
     suite: ModelBenchSuiteManifest,
     system: ModelBenchMatrixSystem,
     selected: Sequence[str],
+    *,
+    expected_isolation_contract_sha256: str | None = None,
+    expected_isolation_controller_executable_sha256: str | None = None,
 ) -> tuple[str, ...]:
     if not result_directory.exists():
         return ()
@@ -786,12 +948,23 @@ def _recorded_selected_episodes(
     if not any(result_directory.iterdir()):
         return ()
     store = open_modelbench_result_store(result_directory, expected_suite=suite)
-    _validate_store_system(store, system)
+    _validate_store_system(
+        store,
+        system,
+        expected_isolation_contract_sha256=expected_isolation_contract_sha256,
+        expected_isolation_controller_executable_sha256=(expected_isolation_controller_executable_sha256),
+    )
     recorded = {record.receipt.episode_id for record in store.load_records()}
     return tuple(episode_id for episode_id in selected if episode_id in recorded)
 
 
-def _validate_store_system(store: ModelBenchResultStore, system: ModelBenchMatrixSystem) -> None:
+def _validate_store_system(
+    store: ModelBenchResultStore,
+    system: ModelBenchMatrixSystem,
+    *,
+    expected_isolation_contract_sha256: str | None = None,
+    expected_isolation_controller_executable_sha256: str | None = None,
+) -> None:
     parsed = _parse_system_arguments(system.modelbench_run_arguments)
     expected_harness = {
         'codex': ModelBenchHarness.CODEX,
@@ -815,6 +988,16 @@ def _validate_store_system(store: ModelBenchResultStore, system: ModelBenchMatri
     declared_version = parsed.get('--harness-version')
     if declared_version is not None and stored.harness_version != declared_version[0]:
         raise ValueError('ModelBench matrix result store harness version differs from the frozen arguments')
+    if (
+        expected_isolation_contract_sha256 is not None
+        and stored.environment_artifact_sha256 != expected_isolation_contract_sha256
+    ):
+        raise ValueError('ModelBench matrix result store isolation contract differs from the frozen private plan')
+    if (
+        expected_isolation_controller_executable_sha256 is not None
+        and stored.isolation_controller_executable_sha256 != expected_isolation_controller_executable_sha256
+    ):
+        raise ValueError('ModelBench matrix result store isolation controller differs from the frozen private plan')
 
 
 def _parse_system_arguments(arguments: Sequence[str]) -> dict[str, list[str]]:
@@ -824,7 +1007,7 @@ def _parse_system_arguments(arguments: Sequence[str]) -> dict[str, list[str]]:
     index = 0
     while index < len(arguments):
         option = arguments[index]
-        if option in _CONTROLLER_MANAGED_ARGUMENTS:
+        if option in _CONTROLLER_MANAGED_ARGUMENTS | _PRIVATE_CONTROLLER_ARGUMENTS:
             raise ValueError(f'{option} is controlled by the ModelBench matrix scheduler')
         if option not in _ALLOWED_SYSTEM_ARGUMENTS:
             raise ValueError(f'unsupported ModelBench matrix system argument: {option}')
@@ -864,6 +1047,43 @@ def _parse_system_arguments(arguments: Sequence[str]) -> dict[str, list[str]]:
     if isolation_path is not None and not Path(isolation_path[0]).is_absolute():
         raise ValueError('ModelBench matrix isolation contract paths must be absolute')
     return parsed
+
+
+def _private_system_isolation_contract_sha256(system: ModelBenchMatrixSystem) -> str:
+    parsed = _parse_system_arguments(system.modelbench_run_arguments)
+    if '--isolation-contract' not in parsed:
+        raise ValueError('controller-private ModelBench systems require --isolation-contract')
+    if '--harness-version' not in parsed:
+        raise ValueError(
+            'controller-private ModelBench systems require a frozen --harness-version; '
+            'host harness probing is forbidden'
+        )
+    if '--executable' in parsed or '--docker-executable' in parsed:
+        raise ValueError(
+            'controller-private ModelBench system files cannot select host executables; '
+            'the isolation contract and controller select them'
+        )
+    contract_path = Path(parsed['--isolation-contract'][0])
+    payload = _read_bounded_regular_file(contract_path, maximum_bytes=_DEFINITION_MAXIMUM_BYTES)
+    try:
+        contract = DockerIsolationContract.model_validate_json(payload)
+    except Exception as error:
+        raise ValueError('invalid controller-private ModelBench isolation contract') from error
+    worker_environment = tuple(sorted(parsed.get('--worker-env', [])))
+    if worker_environment != contract.worker_environment_names:
+        raise ValueError('controller-private ModelBench worker environment names differ from the isolation contract')
+    return contract.contract_sha256
+
+
+def _validate_controller_docker_executable(path: Path, *, expected_sha256: str) -> None:
+    try:
+        metadata = path.stat(follow_symlinks=False)
+    except OSError as error:
+        raise ValueError('controller Docker executable must be a real file') from error
+    if not stat.S_ISREG(metadata.st_mode) or path.is_symlink():
+        raise ValueError('controller Docker executable must be a regular, non-symlink file')
+    if sha256_file(path) != expected_sha256:
+        raise ValueError('controller Docker executable does not match its frozen SHA-256')
 
 
 def _single_system_argument(arguments: Sequence[str], option: str) -> str:

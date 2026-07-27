@@ -31,7 +31,10 @@ from typing import Iterator, Literal, Self
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from simreplay.canonical import canonical_json_bytes, sha256_json
-from simreplay.clinical_action_confirmation import run_clinical_action_confirmation
+from simreplay.clinical_action_confirmation import (
+    run_clinical_action_confirmation,
+    validate_clinical_action_confirmation_selection_policy,
+)
 from simreplay.clinical_action_confirmation_schema import (
     ClinicalActionConfirmationGateReceipt,
     ClinicalActionConfirmationPlan,
@@ -115,6 +118,64 @@ class ClinicalActionConfirmationSearchRunReference(StrictModel):
         'owner_only_hash_reference_to_completed_search_run'
     )
     controller_private: Literal[True] = True
+    official_score_eligible: Literal[False] = False
+
+
+class ClinicalActionConfirmationPlanWitnessRequest(StrictModel):
+    """Candidate-free plan commitments intended for an external witness.
+
+    Constructing this object is read-only: it does not create a confirmation
+    store, consume a bank, or invoke the simulator.  The exact private plan is
+    bound by ``plan_sha256`` while candidate hashes and actions stay inside the
+    controller boundary.
+    """
+
+    schema_version: Literal['simreplay.clinical-action-confirmation-plan-witness-request.v0.1'] = (
+        'simreplay.clinical-action-confirmation-plan-witness-request.v0.1'
+    )
+    confirmation_run_id: str = Field(pattern=_IDENTIFIER_PATTERN)
+    plan_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_reference_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_run_id: str = Field(pattern=_IDENTIFIER_PATTERN)
+    search_private_run_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_full_report_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_contract_sha256: str = Field(pattern=SHA256_PATTERN)
+    suite_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    system_spec_sha256: str = Field(pattern=SHA256_PATTERN)
+    episode_id: str = Field(pattern=_IDENTIFIER_PATTERN)
+    search_episode_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    confirmation_episode_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    observation_sha256: str = Field(pattern=SHA256_PATTERN)
+    source_dossier_sha256: str = Field(pattern=SHA256_PATTERN)
+    action_contract_sha256: str = Field(pattern=SHA256_PATTERN)
+    reward_contract_sha256: str = Field(pattern=SHA256_PATTERN)
+    evaluator_artifact_sha256: str = Field(pattern=SHA256_PATTERN)
+    engine_artifact_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
+    confirmation_bank_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_seed_root_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
+    confirmation_seed_root_commitment_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_replication_population_sha256: str = Field(pattern=SHA256_PATTERN)
+    confirmation_replication_population_sha256: str = Field(pattern=SHA256_PATTERN)
+    search_replication_count: int = Field(ge=4)
+    confirmation_replication_count: int = Field(ge=4)
+    selection_manifest_sha256: str = Field(pattern=SHA256_PATTERN)
+    confirmation_implementation_sha256: str = Field(pattern=SHA256_PATTERN)
+    frontier_confirmation_count: int = Field(ge=1)
+    frontier_coverage: Literal['entire_frozen_global_multiobjective_frontier'] = (
+        'entire_frozen_global_multiobjective_frontier'
+    )
+    selected_candidate_count: int = Field(ge=1)
+    candidate_actions_withheld: Literal[True] = True
+    candidate_hashes_withheld: Literal[True] = True
+    exact_scores_withheld: Literal[True] = True
+    operation: Literal['read_only_confirmation_plan_preflight'] = 'read_only_confirmation_plan_preflight'
+    side_effects: Literal['none_no_persistence_no_bank_consumption_no_simulator_queries'] = (
+        'none_no_persistence_no_bank_consumption_no_simulator_queries'
+    )
+    authentication: Literal['none_external_witness_required_before_prepare'] = (
+        'none_external_witness_required_before_prepare'
+    )
     official_score_eligible: Literal[False] = False
 
 
@@ -583,6 +644,78 @@ def build_clinical_action_confirmation_search_reference(
     return reference
 
 
+def build_clinical_action_confirmation_plan_witness_request(
+    *,
+    plan: ClinicalActionConfirmationPlan,
+    search_reference: ClinicalActionConfirmationSearchRunReference,
+) -> ClinicalActionConfirmationPlanWitnessRequest:
+    """Project a private plan into a candidate-free external witness request."""
+
+    plan = ClinicalActionConfirmationPlan.model_validate(plan.model_dump(mode='python'))
+    search_reference = ClinicalActionConfirmationSearchRunReference.model_validate(
+        search_reference.model_dump(mode='python')
+    )
+    for label, actual, expected in (
+        ('search private run', plan.search_private_run_sha256, search_reference.search_private_run_sha256),
+        ('search report', plan.search_full_report_sha256, search_reference.search_full_report_sha256),
+        ('search contract', plan.search_contract_sha256, search_reference.search_contract_sha256),
+        ('suite manifest', plan.suite_manifest_sha256, search_reference.suite_manifest_sha256),
+        ('system specification', plan.system_spec_sha256, search_reference.system_spec_sha256),
+        ('episode ID', plan.episode_id, search_reference.episode_id),
+        (
+            'search episode manifest',
+            plan.search_episode_manifest_sha256,
+            search_reference.episode_manifest_sha256,
+        ),
+        ('observation', plan.observation_sha256, search_reference.observation_sha256),
+        ('action contract', plan.action_contract_sha256, search_reference.action_contract_sha256),
+        ('reward contract', plan.reward_contract_sha256, search_reference.reward_contract_sha256),
+        ('evaluator artifact', plan.evaluator_artifact_sha256, search_reference.evaluator_artifact_sha256),
+        ('engine artifact', plan.engine_artifact_sha256, search_reference.engine_artifact_sha256),
+        (
+            'search bank',
+            plan.search_bank_commitment_sha256,
+            search_reference.search_private_bank_commitment_sha256,
+        ),
+    ):
+        if actual != expected:
+            raise ClinicalActionConfirmationStoreError(
+                f'confirmation witness request plan does not match its {label} reference'
+            )
+    return ClinicalActionConfirmationPlanWitnessRequest(
+        confirmation_run_id=plan.confirmation_run_id,
+        plan_sha256=sha256_json(plan),
+        search_reference_sha256=sha256_json(search_reference),
+        search_run_id=search_reference.search_run_id,
+        search_private_run_sha256=plan.search_private_run_sha256,
+        search_full_report_sha256=plan.search_full_report_sha256,
+        search_contract_sha256=plan.search_contract_sha256,
+        suite_manifest_sha256=plan.suite_manifest_sha256,
+        system_spec_sha256=plan.system_spec_sha256,
+        episode_id=plan.episode_id,
+        search_episode_manifest_sha256=plan.search_episode_manifest_sha256,
+        confirmation_episode_manifest_sha256=(plan.confirmation_episode_manifest_sha256),
+        observation_sha256=plan.observation_sha256,
+        source_dossier_sha256=plan.source_dossier_sha256,
+        action_contract_sha256=plan.action_contract_sha256,
+        reward_contract_sha256=plan.reward_contract_sha256,
+        evaluator_artifact_sha256=plan.evaluator_artifact_sha256,
+        engine_artifact_sha256=plan.engine_artifact_sha256,
+        search_bank_commitment_sha256=plan.search_bank_commitment_sha256,
+        confirmation_bank_commitment_sha256=(plan.confirmation_bank_commitment_sha256),
+        search_seed_root_commitment_sha256=(plan.search_seed_root_commitment_sha256),
+        confirmation_seed_root_commitment_sha256=(plan.confirmation_seed_root_commitment_sha256),
+        search_replication_population_sha256=(plan.search_replication_population_sha256),
+        confirmation_replication_population_sha256=(plan.confirmation_replication_population_sha256),
+        search_replication_count=plan.search_replication_count,
+        confirmation_replication_count=plan.confirmation_replication_count,
+        selection_manifest_sha256=plan.selection_manifest_sha256,
+        confirmation_implementation_sha256=(plan.confirmation_implementation_sha256),
+        frontier_confirmation_count=plan.frontier_confirmation_count,
+        selected_candidate_count=len(plan.selections),
+    )
+
+
 def open_clinical_action_confirmation_store(
     root: Path,
 ) -> ClinicalActionConfirmationControllerStore:
@@ -682,11 +815,19 @@ def _load_and_validate_referenced_search_run(
             summary.private_bank_commitment_sha256,
             reference.search_private_bank_commitment_sha256,
         ),
+        (
+            'ledger snapshot',
+            summary.ledger_sha256,
+            reference.search_ledger_snapshot_sha256,
+        ),
+        (
+            'ledger cumulative evaluation count',
+            summary.cumulative_evaluated_candidate_count,
+            reference.search_ledger_cumulative_evaluations,
+        ),
     ):
         if actual != expected:
             raise ClinicalActionConfirmationStoreError(f'current search store does not match referenced {label}')
-    if summary.cumulative_evaluated_candidate_count < reference.search_ledger_cumulative_evaluations:
-        raise ClinicalActionConfirmationStoreError('current search ledger moved backwards from its referenced snapshot')
     if reference.search_run_id not in summary.completed_run_ids:
         raise ClinicalActionConfirmationStoreError('referenced search run disappeared from the cumulative ledger')
     private_run, _ = search_store.load_completed_run(reference.search_run_id)
@@ -773,6 +914,10 @@ def _validate_plan_against_search_run(
     ):
         if actual != expected:
             raise ClinicalActionConfirmationStoreError(f'confirmation plan does not match completed search {label}')
+    try:
+        validate_clinical_action_confirmation_selection_policy(plan, private_run)
+    except ValueError as error:
+        raise ClinicalActionConfirmationStoreError(str(error)) from error
 
 
 def _validate_plan_witness(

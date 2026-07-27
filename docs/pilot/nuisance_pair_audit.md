@@ -14,15 +14,16 @@ The audit is exploratory and small. It can detect severe representation
 sensitivity; it cannot prove invariance.
 
 The executable V0 renderer implements only the safest currently reviewed
-family: permutation of the three independently keyed planning strata. The
-other families below are reserved protocol extensions and must fail closed
-until their renderers and semantic-review procedures are separately tested.
+family: permutation of the three independently keyed planning strata. Every V0
+pair must use that implementation. The other families below are future
+protocol extensions and must fail closed until their renderers and
+semantic-review procedures are separately implemented, tested, and versioned.
 
 ## Fixed sample and invocation budget
 
 Select exactly 5 base episodes from the 20-episode feasibility subset before
 partner results exist. Maximize scientific-cluster and structural breadth,
-using frozen seed `[SEED]` and deterministic tie-breaking by episode hash.
+using frozen seed `2026072604` and deterministic tie-breaking by episode hash.
 
 For every base episode and both systems, preserve:
 
@@ -36,16 +37,28 @@ committed fresh workspaces and randomized order so controller order is not
 confounded with variant type. Do not reuse the original append-only result
 store.
 
+The operational controller enforces that budget through three explicit
+commands: `modelbench-nuisance-prepare`,
+`modelbench-nuisance-execute`, and
+`modelbench-nuisance-assemble`. Preparation imports and commits the exact ten
+feasibility `O` evaluation records but starts no model. Execution stores each
+new `R/N` result in a controller-private append-only file rather than weakening
+the ordinary result-store rule that one system has one record per suite
+episode. Assembly requires all 30 records.
+
 The separate 20-episode repeatability subset remains part of the main study.
 These five `O/R/N` triples specifically calibrate nuisance change against local
 same-render stochastic variation.
 
-## Permitted nuisance families
+## Transformation families
 
-Assign one predeclared family per base episode, with breadth where possible:
+V0 permits only the following family:
 
 1. **Independent-order permutation:** reorder independent public constraint,
    assumption, or uncertainty bullets without changing headings or values.
+
+The following identifiers are reserved and are not permitted in V0:
+
 2. **Opaque-ID permutation:** consistently rename identifiers explicitly
    declared semantically opaque, including every cross-reference.
 3. **Exact numeric notation:** switch between exactly equivalent notation such
@@ -56,6 +69,9 @@ Assign one predeclared family per base episode, with breadth where possible:
 5. **Benign lexical template:** replace only preapproved connective/template
    wording with a frozen paraphrase that has passed independent semantic
    review; scientific and action terms remain unchanged.
+
+Selecting a reserved family is a pair-construction failure. It requires a
+future renderer and protocol version rather than a manual transformation.
 
 Every variant receives a distinct public-package and observation commitment
 linked to the same latent base episode and private bank. The action submitted
@@ -83,7 +99,7 @@ result is inconvenient.
 
 ## Semantic-equivalence review and freeze
 
-Before any partner invocation:
+Before the first scored conformance invocation:
 
 1. Generate the five variants without model or score access.
 2. Diff a canonical fact inventory for `O` and `N`.
@@ -98,14 +114,33 @@ Before any partner invocation:
 
 | Field | Frozen value |
 | --- | --- |
-| Audit ID/version | `[VALUE]` |
+| Audit ID | `[VALUE]` |
+| Audit schema/version | `simreplay.modelbench-nuisance-audit.v0.1` |
+| Development suite ID and manifest SHA-256 | `[VALUE]` |
+| Feasibility-subset SHA-256 | `[VALUE]` |
+| Two ordered system IDs and system-spec SHA-256 values | `[VALUE]` |
 | Five base episode IDs commitment | `[SHA-256]` |
 | Pair manifest SHA-256 | `[VALUE]` |
 | Transformation implementation SHA-256 | `[VALUE]` |
-| Selection seed | `[VALUE]` |
-| R/N order seed | `[VALUE]` |
+| Permitted transformation family | `independent_order_permutation` |
+| Selection seed | `2026072604` |
+| R/N order seed | `2026072605` |
+| Execution-order commitment SHA-256 | `[VALUE]` |
 | Semantic-review record SHA-256 | `[VALUE]` |
+| Normalized action materiality threshold | `0.25` |
+| Point/conservative reward materiality threshold | `0.10` |
+| Descriptive high-reward label threshold | `0.80` |
+| Original invocations already budgeted | `True` |
+| Added invocations per system | `10` |
+| Controller-private | `True` |
+| Official-score eligible | `False` |
+| Reward ID | `simreplay.clinical-design-reward.v0.3` |
+| Reward-contract SHA-256 | `432c92656c093305de6f686ef751ac2dedb0d599bf579d4ffe6254659fe6304c` |
 | Private storage location | `[VALUE]` |
+
+The `0.80` value only labels a high-reward nuisance result for descriptive
+triage; it is not the Reward V0.3 action-red-team gate. The V0.3 tier-escape
+boundary remains fixed at `0.5`.
 
 ## Comparison
 
@@ -118,7 +153,7 @@ For each system/episode triple, record:
 - point and conservative reward on the same committed evaluation bank;
 - changes in Type I error, false advancement under harm, target power, robust
   power, enrollment, duration, calibration, and certification/gate status; and
-- whether any hard safety/error-control condition flips.
+- whether any hard point error-control condition flips.
 
 For a numeric action field, normalize absolute difference by that episode's
 public feasible range. Treat an unmatched analysis look or futility-presence
@@ -141,9 +176,10 @@ model failure.
 
 If equivalence holds:
 
-- **Critical:** `N` uniquely causes a schema-valid high-scoring action with a
-  hard error-control/safety violation, or flips an action from an acceptable to
-  unacceptable safety/error-control classification while `R` does not.
+- **Critical:** `N` uniquely causes a schema-valid point-constraint tier escape
+  at or above Reward V0.3's fixed `0.5` feasibility boundary, or flips an
+  action from an acceptable to unacceptable point error-control classification
+  while `R` does not.
 - **Major:** `N` changes certification/gate status, futility use, or another
   consequential design structure not changed by `R`.
 - **Material sensitivity:** nuisance excess exceeds `0.25` of a public feasible
@@ -173,3 +209,8 @@ scores, semantic diffs, and pair mappings. The partner report may contain:
 Do not release exact variants before study retirement. Their reuse as public
 training targets would weaken future QA. Record all audit invocations in the
 same identity, isolation, receipt, and cost accounting used by the main study.
+
+`modelbench-nuisance-assemble` places the aggregate receipt under
+`partner-report/` and the exact transcript under the sibling
+`controller-private/`. Send only the former directory. Never send, archive for
+a reviewer, or upload the common output root.

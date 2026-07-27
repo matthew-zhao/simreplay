@@ -75,6 +75,16 @@ deferral: `[YES / NO]`.
 
 Complete this section separately for the reference and partner systems. Use a
 stable system ID; do not encode the organization name into blinded materials.
+Both systems must use the same comparison track. A whole model-and-harness
+system must not be presented as a model-only comparison against a fixed runner.
+
+| Document-control field | Frozen value |
+| --- | --- |
+| System-card ID/version | `[VALUE]` |
+| Status and freeze timestamp | `[FROZEN / UTC TIMESTAMP]` |
+| Parent pilot protocol SHA-256 | `[VALUE]` |
+| Repository commit | `[FULL COMMIT SHA]` |
+| System-card SHA-256 | `[VALUE AFTER FREEZE]` |
 
 ### Identity
 
@@ -86,9 +96,11 @@ stable system ID; do not encode the organization name into blinded materials.
 | Provider | `[VALUE]` |
 | Requested model | `[IMMUTABLE ID OR VERSIONED NAME]` |
 | Allowed resolved model IDs | `[EXACT LIST; EMPTY IF NONE]` |
+| Invocation-time model-resolution evidence | `[RECEIPT FIELD / API RECORD / OTHER]` |
 | Model fallback | `False` |
 | Model release/documentation URL | `[VALUE]` |
 | Knowledge cutoff, if provider states one | `[VALUE / UNKNOWN]` |
+| Provider endpoint, region, and data-retention/training posture | `[VALUE]` |
 | System owner approval | `[NAME / DATE]` |
 
 If the provider exposes only an alias, explain how the resolved immutable
@@ -155,7 +167,7 @@ part of the evaluated system.
 
 | Field | Frozen value |
 | --- | --- |
-| Network policy | `[DISABLED / ALLOWLISTED]` |
+| Network policy | `[UNRESTRICTED / ALLOWLISTED; scored partner execution requires ALLOWLISTED]` |
 | Allowlisted destinations and purpose | `[VALUE / N/A]` |
 | Isolation contract ID and SHA-256 | `[VALUE]` |
 | OS-enforced filesystem policy | `[VALUE]` |
@@ -210,10 +222,18 @@ Attach the strict JSON matrix definition derived from
 | Ordered matrix/system file | `[VALUE]` |
 | Reference ordered arguments | `[VALUE]` |
 | Partner ordered arguments | `[VALUE]` |
+| Conformance suite ID/version and manifest | `[VALUE]` |
+| Development suite ID/version and manifest | `[VALUE]` |
+| System/invocation protocol | `[VALUE]` |
+| Action contract | `[VALUE]` |
+| Reward V0.3 contract | `432c92656c093305de6f686ef751ac2dedb0d599bf579d4ffe6254659fe6304c` |
+| Aggregation contract | `[VALUE]` |
 | Episode-selection rule/version | `[VALUE]` |
+| Isolation contract(s) | `[VALUE]` |
 
 Review the exact dry-run commands before execution. The system card describes
 the system; the ordered matrix file is the controller authority. A mismatch
+blocks execution. A comparison-track mismatch between the two cards also
 blocks execution.
 
 ## Part D: freeze acknowledgment
@@ -229,4 +249,3 @@ blocks execution.
 | Evaluation operator | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Partner technical owner | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Economic stakeholder | `[VALUE]` | `[VALUE]` | `[VALUE]` |
-

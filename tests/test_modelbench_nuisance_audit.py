@@ -122,6 +122,23 @@ def nuisance_context() -> _NuisanceContext:
     )
 
 
+def test_nuisance_selection_rejects_valid_but_substituted_feasibility_episode(
+    nuisance_context: _NuisanceContext,
+) -> None:
+    selected = nuisance_context.feasibility_ids
+    replacement = next(
+        entry.episode_id for entry in nuisance_context.suite.manifest.episodes if entry.episode_id not in selected
+    )
+    substituted = (*selected[:-1], replacement)
+
+    with pytest.raises(ValueError, match='exact deterministic 20-episode matrix pilot selection'):
+        select_nuisance_base_episode_ids(
+            nuisance_context.suite.manifest,
+            substituted,
+            selection_seed=17,
+        )
+
+
 def test_prepared_pair_has_equal_facts_distinct_bindings_and_same_latent_bank(
     nuisance_context: _NuisanceContext,
 ) -> None:

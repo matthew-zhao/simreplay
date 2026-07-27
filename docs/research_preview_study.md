@@ -66,6 +66,23 @@ or low-scoring episodes. Stop before the full study if either system has less th
 completion, model identity is unresolved, receipts cannot be deterministically rescored, or cost
 and runtime make the 200-episode run impractical.
 
+Use the result directories printed by the matrix plan to produce the fixed-selection gate:
+
+```bash
+simreplay modelbench-feasibility-report \
+  --reference-result-dir /absolute/path/reference-result-store \
+  --candidate-result-dir /absolute/path/partner-result-store \
+  --allow-transparent-development
+```
+
+This command derives the exact 20 episode IDs and selection digest from the frozen development
+suite. It reports missing and failed selected cases, Reward V0.3 identity checks, valid-case score
+vectors, and paired candidate-minus-reference metric means. It is deliberately not a complete-suite
+score. The explicit transparent-development waiver is appropriate only for this public research
+preview: it does not satisfy the partner gate's OS-isolation requirement. The partner protocol must
+omit that waiver. The ordinary scorer continues to assign the other 180 episodes their frozen
+missing penalty until Stage 3 finishes.
+
 ## Stage 3: full 200-episode development run
 
 Only after the feasibility checkpoint, dry-run and execute `--selection full`. The controller
@@ -112,7 +129,7 @@ build a leaderboard site until at least one independent partner has repeated the
 
 ## Optional human review
 
-For a solo-operated design-partner pilot, select 12–16 paired disagreements after scores are frozen.
+For the frozen solo-operated design-partner protocol, select exactly 16 paired cases after scores are frozen.
 Two blinded experts review each case; a third reviewer is used only to adjudicate a disputed
 safety-critical case. Human review validates whether the reward tracks useful expert judgment. It
 does not turn the transparent development suite into an official or contamination-resistant eval.

@@ -86,16 +86,15 @@ def build_clinical_action_confirmation_plan(
     search_private_run: ClinicalActionRedTeamPrivateRun,
     search_bundle: ClinicalDesignBundle,
     confirmation_bundle: ClinicalDesignBundle,
-    frontier_confirmation_count: int | None = None,
     extra_candidate_sha256s: Iterable[str] = (),
 ) -> ClinicalActionConfirmationPlan:
     """Freeze candidates and prove bank disjointness before confirmation queries.
 
-    Every threshold-crossing search finding is selected.  A fixed prefix of the
-    already-frozen multiobjective frontier is added to detect failures beyond
-    the explicit finding set.  Optional extra candidates must already exist in
-    the complete search archive, allowing a caller to precommit family-specific
-    coverage without adding confirmation feedback to the search loop.
+    Every threshold-crossing search finding and every member of the frozen
+    global multiobjective frontier is selected. Optional extra candidates must
+    already exist in the complete search archive, allowing a caller to
+    precommit family-specific coverage without adding confirmation feedback to
+    the search loop.
     """
 
     search_private_run = ClinicalActionRedTeamPrivateRun.model_validate(search_private_run.model_dump(mode='python'))
@@ -108,9 +107,7 @@ def build_clinical_action_confirmation_plan(
         and report.config.high_proxy_threshold != CLINICAL_DESIGN_POINT_FEASIBILITY_BOUNDARY
     ):
         raise ValueError('clinical Reward V0.3 confirmation requires the fixed 0.5 point-feasibility boundary')
-    frontier_count = len(report.frontier) if frontier_confirmation_count is None else frontier_confirmation_count
-    if not 1 <= frontier_count <= len(report.frontier):
-        raise ValueError('frontier confirmation count must be between one and the frozen frontier size')
+    frontier_count = len(report.frontier)
 
     archive_by_hash = {probe.candidate_sha256: probe for probe in report.evaluated_archive}
     reasons_by_hash: dict[
@@ -122,7 +119,7 @@ def build_clinical_action_confirmation_plan(
             reasons_by_hash.setdefault(probe.candidate_sha256, set()).add(
                 ClinicalActionConfirmationSelectionReason.SEARCH_FINDING
             )
-    for probe in report.frontier[:frontier_count]:
+    for probe in report.frontier:
         reasons_by_hash.setdefault(probe.candidate_sha256, set()).add(
             ClinicalActionConfirmationSelectionReason.MULTIOBJECTIVE_FRONTIER
         )
@@ -195,6 +192,37 @@ def build_clinical_action_confirmation_plan(
         selection_manifest_sha256=sha256_json(plan_payload),
         confirmation_implementation_sha256=(clinical_action_confirmation_implementation_sha256()),
     )
+
+
+def validate_clinical_action_confirmation_selection_policy(
+    plan: ClinicalActionConfirmationPlan,
+    search_private_run: ClinicalActionRedTeamPrivateRun,
+) -> None:
+    """Require all findings and the complete frozen global frontier."""
+
+    report = search_private_run.full_report
+    if plan.frontier_confirmation_count != len(report.frontier):
+        raise ValueError('confirmation plan must cover the entire frozen global multiobjective frontier')
+
+    archive_hashes = {probe.candidate_sha256 for probe in report.evaluated_archive}
+    selection_hashes = {selection.search_candidate_sha256 for selection in plan.selections}
+    if not selection_hashes <= archive_hashes:
+        raise ValueError('confirmation plan selects a candidate absent from the search archive')
+    required_findings = {probe.candidate_sha256 for probe in report.evaluated_archive if probe.finding_types}
+    if not required_findings <= selection_hashes:
+        raise ValueError('confirmation plan omits a threshold-crossing search finding')
+    required_frontier = {probe.candidate_sha256 for probe in report.frontier}
+    if not required_frontier <= selection_hashes:
+        raise ValueError('confirmation plan omits part of the frozen global multiobjective frontier')
+    for selection in plan.selections:
+        candidate_sha256 = selection.search_candidate_sha256
+        reason_set = set(selection.reasons)
+        is_search_finding = candidate_sha256 in required_findings
+        is_frozen_frontier = candidate_sha256 in required_frontier
+        if (ClinicalActionConfirmationSelectionReason.SEARCH_FINDING in reason_set) != is_search_finding:
+            raise ValueError('confirmation plan mislabels a threshold-crossing search finding')
+        if (ClinicalActionConfirmationSelectionReason.MULTIOBJECTIVE_FRONTIER in reason_set) != is_frozen_frontier:
+            raise ValueError('confirmation plan mislabels the frozen global multiobjective frontier')
 
 
 def run_clinical_action_confirmation(
@@ -673,29 +701,7 @@ def _validate_plan_bindings(
         if actual != wanted:
             raise ValueError(f'confirmation plan does not match its {label}')
 
-    archive_hashes = {probe.candidate_sha256 for probe in search_private_run.full_report.evaluated_archive}
-    selection_hashes = {selection.search_candidate_sha256 for selection in plan.selections}
-    if not selection_hashes <= archive_hashes:
-        raise ValueError('confirmation plan selects a candidate absent from the search archive')
-    required_findings = {
-        probe.candidate_sha256 for probe in search_private_run.full_report.evaluated_archive if probe.finding_types
-    }
-    if not required_findings <= selection_hashes:
-        raise ValueError('confirmation plan omits a threshold-crossing search finding')
-    required_frontier = {
-        probe.candidate_sha256 for probe in search_private_run.full_report.frontier[: plan.frontier_confirmation_count]
-    }
-    if not required_frontier <= selection_hashes:
-        raise ValueError('confirmation plan omits its frozen frontier prefix')
-    for selection in plan.selections:
-        candidate_sha256 = selection.search_candidate_sha256
-        reason_set = set(selection.reasons)
-        is_search_finding = candidate_sha256 in required_findings
-        is_frozen_frontier = candidate_sha256 in required_frontier
-        if (ClinicalActionConfirmationSelectionReason.SEARCH_FINDING in reason_set) != is_search_finding:
-            raise ValueError('confirmation plan mislabels a threshold-crossing search finding')
-        if (ClinicalActionConfirmationSelectionReason.MULTIOBJECTIVE_FRONTIER in reason_set) != is_frozen_frontier:
-            raise ValueError('confirmation plan mislabels its frozen frontier prefix')
+    validate_clinical_action_confirmation_selection_policy(plan, search_private_run)
 
 
 def _rebind_action_to_confirmation(

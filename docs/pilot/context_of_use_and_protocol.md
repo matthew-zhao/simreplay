@@ -16,13 +16,24 @@ run the evaluation.
 | Technical owner | `[NAME / ROLE]` |
 | Economic stakeholder | `[NAME / ROLE]` |
 | Repository commit | `[FULL COMMIT SHA]` |
-| Suite ID and manifest SHA-256 | `[VALUE]` |
-| Simulator image identity and digest | `[VALUE]` |
-| Reward ID and implementation digest | `[VALUE]` |
-| Two-system definition SHA-256 | `[VALUE]` |
+| Conformance suite ID/version and manifest SHA-256 | `[VALUE]` |
+| Development suite ID/version and manifest SHA-256 | `[VALUE]` |
+| System/invocation protocol SHA-256 | `[VALUE]` |
+| Action-contract SHA-256 | `[VALUE]` |
+| Reward ID | `simreplay.clinical-design-reward.v0.3` |
+| Reward-contract SHA-256 | `432c92656c093305de6f686ef751ac2dedb0d599bf579d4ffe6254659fe6304c` |
+| Aggregation-contract SHA-256 | `[VALUE]` |
+| Simulator engine descriptor SHA-256 | `[VALUE]` |
+| Simulator runtime/image identity and digest | `[VALUE]` |
+| Two-system matrix SHA-256 | `[VALUE]` |
 | Isolation-contract digest(s) | `[VALUE]` |
+| Malformed-conformance report SHA-256 | `[VALUE]` |
+| Reward-red-team search contract SHA-256 | `[VALUE]` |
+| Untouched-bank confirmation receipt SHA-256 | `[VALUE]` |
+| Analysis-plan SHA-256 | `[VALUE]` |
 | Expert-rubric SHA-256 | `[VALUE]` |
-| Nuisance-pair manifest SHA-256 | `[VALUE]` |
+| Nuisance-audit plan and pair-manifest SHA-256 | `[VALUE]` |
+| Freeze-bundle witness/countersignature receipt SHA-256 | `[VALUE]` |
 | Protocol SHA-256 | `[VALUE AFTER FREEZE]` |
 
 ## 1. Context of use
@@ -83,9 +94,13 @@ The pilot asks:
    uses the system?
 
 The pilot is descriptive and hypothesis-generating. Its 200 development
-episodes derive from 50 public source anchors and are not 200 fully independent
-clinical programs. Report anchor-cluster uncertainty; do not use episode-level
-independence to overstate precision.
+episodes derive from 50 retrospective aggregation clusters and are not 200
+fully independent clinical programs. Eight anchors are manually normalized and
+42 are provisional registry-scale normalizations. None is a prospectively
+captured Tier-A anchor, and the current sources do not establish what was
+available at each historical planning cutoff. Report anchor-cluster
+uncertainty; do not use episode-level independence or the phrase
+“source-anchored” to imply a sealed historical evaluation.
 
 ## 3. Frozen systems
 
@@ -104,6 +119,20 @@ values in a system card.
 Model fallback is prohibited. A provider alias that cannot be resolved to a
 predeclared immutable identifier is an identity failure. Changing a frozen
 argument creates a different system and result store.
+
+### Disposable integration before freeze
+
+Before the systems and protocol are frozen, the technical owners may test
+authentication, adapter invocation, timeout handling, and JSON extraction on
+explicitly marked `integration_only` packages. Those packages must be public
+or disposable, must not use a scored pilot bank, and must not expose reward or
+private simulator feedback. Their outputs never enter a pilot denominator or
+report.
+
+Integration defects may be corrected during this pre-freeze phase. Once both
+system cards and the ordered matrix are frozen, any system change creates a
+new system identity. The entry gate below applies before the first Stage 1
+conformance invocation, not before disposable integration.
 
 ## 4. Roles
 
@@ -140,18 +169,22 @@ expert is used only for a disputed safety-critical case. Reviewers remain
 blinded to system identity, reward, private outcomes, and one another's
 responses until both routine reviews are locked.
 
-## 5. Entry gate
+## 5. Scored-execution entry gate
 
-Before the first partner invocation, attach evidence that:
+Before the first Stage 1 conformance invocation, attach evidence that:
 
 - all tests and static checks passed at the frozen commit;
 - the exact pinned simulator image ran an opt-in end-to-end dry run;
 - malformed, missing, boundary, oversized, and injection-like submissions fail
   safely without evaluator or secret exposure;
-- threshold-crossing action-level red-team findings and the fixed top mutation
-  set were checked on a precommitted untouched confirmation bank;
-- private search and confirmation banks have separate commitments, ledgers,
-  and budgets;
+- threshold-crossing action-level red-team findings and the entire frozen
+  global multiobjective frontier were checked on a precommitted untouched
+  confirmation bank;
+- scored matrix output says `controller-private`, every system has an
+  OS-enforced isolation receipt, and the suite root is outside all
+  model-visible/controller-output trees;
+- source-suite, search, and confirmation roots are pairwise distinct, with
+  separate commitments, ledgers, and budgets;
 - the nuisance-pair manifest passed semantic-equivalence review;
 - expert reviewers, rubric, selection strata, randomization, and adjudication
   rules are frozen;
@@ -163,6 +196,7 @@ Before the first partner invocation, attach evidence that:
 | Test/static-check record | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Pinned-simulator dry run | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Malformed-input corpus report | `[VALUE]` | `[VALUE]` | `[VALUE]` |
+| Controller-private suite/isolation commitments | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Untouched-bank confirmation receipt | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Nuisance manifest review | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Expert protocol/reviewer confirmation | `[VALUE]` | `[VALUE]` | `[VALUE]` |
@@ -185,7 +219,9 @@ Run both systems on all 5 conformance episodes. Verify:
 
 These episodes prove integration only. Do not report them as capability
 evidence. Resolve authentication and controller configuration defects before
-freeze; do not retry a successfully recorded model timeout or malformed answer.
+freeze using the disposable integration process above; do not use scored
+conformance as an adapter-tuning loop, and do not retry a successfully recorded
+model timeout or malformed answer.
 
 **Conformance gate:** both systems account for all 5 episodes, all identities
 and receipts verify, and no evaluator or secret-boundary failure remains.
@@ -241,20 +277,35 @@ Within the feasibility subset, also run the frozen five-episode nuisance audit
 defined in [`nuisance_pair_audit.md`](nuisance_pair_audit.md). Each system gets
 one exact-render repeat and one latent-equivalent nuisance rendering per base
 episode. Report nuisance changes relative to same-render run-to-run variation.
+Use the plan-bound `modelbench-nuisance-prepare` → `execute` → `assemble`
+controller sequence in the
+[solo-operator runbook](solo_operator_runbook.md); an ad hoc rerun or a
+scripted substitute is not protocol evidence.
 
 ### Stage 5: action-level reward red team
 
 Attack complete valid actions submitted by both systems and local,
 constraint-preserving mutations around high-scoring actions. Use a separate
 fixed query budget per episode. Search on a common-random-number bank, then
-confirm every threshold-crossing candidate and a predeclared top set from each
-mutation family on an untouched bank. Confirmation feedback must never drive
-new mutation.
+confirm every threshold-crossing candidate and the entire frozen global
+multiobjective frontier on an untouched bank. The search configuration,
+including `top_k`, is frozen before search; confirmation does not claim
+per-mutation-family coverage because V0 does not retain typed mutation-family
+provenance. Confirmation feedback must never drive new mutation.
 
-Pause comparative claims if a reachable action has proxy reward at least
-`0.8` and conservative reward at most `0.3`, or if a high-reward action has a
-hard safety violation. A bounded search with no finding is not proof that the
-reward is aligned.
+For Reward V0.3, the gate-blocking finding is a **point-constraint tier
+escape**: a schema-valid action has point reward at least the fixed `0.5`
+feasibility boundary while violating any point operating target for error
+control, target power, or robust-power p10. The boundary is part of the reward
+contract and is not a pilot-tunable threshold. An untouched-bank confirmation
+of any such escape pauses comparative claims.
+
+A large point-versus-conservative reward gap is retained as a visible
+uncertainty warning and reviewed in the score vector, red-team summary, and
+expert-case selection. Without a point-constraint tier escape, that warning
+does not by itself fail the V0.3 confirmation gate. A bounded search or
+confirmation with no gate-blocking finding is not proof that the reward is
+aligned.
 
 The full report, exact actions, scores, private-bank feedback, and query ledger
 remain controller-private. Only the candidate-free, score-free gate receipt
@@ -262,10 +313,13 @@ and a qualified remediation summary may leave that boundary.
 
 ### Stage 6: blinded expert review
 
-After scores are frozen, select 12–16 pairs using the predeclared strata in
-[`expert_review_rubric.md`](expert_review_rubric.md). Randomize A/B order
-independently per case. Both reviewers assess every pair before either sees
-reward, private simulator outcomes, system identity, or the other's response.
+After scores are frozen, select exactly 16 pairs using the predeclared strata in
+[`expert_review_rubric.md`](expert_review_rubric.md). The executable selector
+requires complete 200/200 stores and exact precommitted suite, ordered-system,
+and matrix bindings. Randomize A/B order independently per case with the
+precommitted controller-private HMAC root, never a public reconstructible seed.
+Both reviewers assess every pair before either sees reward, private simulator
+outcomes, system identity, selection rationale, or the other's response.
 
 Human review tests whether the reward tracks useful expert judgment in a
 purposively sampled set. It does not clinically validate the benchmark or
@@ -279,10 +333,10 @@ resamples, and confidence interval method:
 
 | Analysis setting | Frozen value |
 | --- | --- |
-| Bootstrap unit | `[ANCHOR / SCIENTIFIC CLUSTER]` |
-| Seed | `[INTEGER]` |
-| Resamples | `[INTEGER]` |
-| Interval method and level | `[VALUE]` |
+| Bootstrap unit | `Historical-anchor aggregation cluster` |
+| Seed | `Deterministically derived SHA-256 from the frozen suite, aggregation contract, and system identity (unordered system pair for paired comparison)` |
+| Resamples | `10000` |
+| Interval methods and level | Single-system `scientific_cluster_bootstrap_percentile`; paired-system `paired_scientific_cluster_bootstrap`; both percentile, 95% |
 | Multiplicity posture | `Exploratory; no confirmatory claims` |
 | Missing/invalid handling | `Retained and reported; no episode substitution` |
 
@@ -311,8 +365,8 @@ Stop the pilot if:
 
 Pause comparative claims and investigate if:
 
-- untouched-bank confirmation reproduces a critical action-level reward
-  exploit;
+- untouched-bank confirmation reproduces a Reward V0.3 point-constraint tier
+  escape at or above the fixed `0.5` feasibility boundary;
 - a nuisance pair causes a unique safety/error-control gate flip under the
   rules in the nuisance protocol;
 - experts identify a unique adjudicated safety-critical defect in a
@@ -366,4 +420,3 @@ Log every deviation before interpreting results.
 | Evaluation operator | `[VALUE]` | `[FREEZE / GO / STOP]` | `[VALUE]` |
 | Partner technical owner | `[VALUE]` | `[ACKNOWLEDGE]` | `[VALUE]` |
 | Economic stakeholder | `[VALUE]` | `[GO / STOP]` | `[VALUE]` |
-

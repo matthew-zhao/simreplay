@@ -4,10 +4,39 @@ Freeze this document, reviewer identities, case-selection rule, and
 randomization procedure before inspecting partner development results.
 Complete reviewer forms outside the public repository.
 
+## Document control and fixed analysis choices
+
+| Field | Frozen value |
+| --- | --- |
+| Expert protocol ID/version | `[PILOT-ID]-expert-v1` |
+| Status and freeze timestamp | `[FROZEN / UTC TIMESTAMP]` |
+| Parent pilot protocol SHA-256 | `[VALUE]` |
+| Development suite manifest SHA-256 | `[VALUE]` |
+| Two-system matrix SHA-256 | `[VALUE]` |
+| Reward ID | `simreplay.clinical-design-reward.v0.3` |
+| Reward-contract SHA-256 | `432c92656c093305de6f686ef751ac2dedb0d599bf579d4ffe6254659fe6304c` |
+| Exact paired case count | `16` |
+| Primary comparison score | `Reward V0.3 point reward` |
+| Primary-score tie tolerance | `absolute difference <= 0.01` |
+| Case-selection seed | `2026072601` |
+| A/B randomization root commitment SHA-256 | `[VALUE FROZEN BEFORE RESULTS]` |
+| Selection implementation/rule SHA-256 | `[VALUE]` |
+| Packet template SHA-256 | `[VALUE]` |
+| Response-form schema SHA-256 | `[VALUE]` |
+| Controller-private mapping-manifest SHA-256 | `[VALUE AFTER SELECTION]` |
+| Completed packet-set manifest SHA-256 | `[VALUE AFTER SELECTION]` |
+
+“Higher-scored” and “lower-scored” below always refer to Reward V0.3 point
+reward. If the absolute point-reward difference is at most `0.01`, the case is
+a primary-score tie: it may still be reviewed, but it is excluded from
+higher-versus-lower reward direction counts. Conservative reward remains
+mandatory shadow evidence and a selection stratum; it is never substituted as
+the primary score after results are known.
+
 ## Purpose and limits
 
 The review asks whether SimReplay's reward direction tracks expert judgment on
-12–16 deliberately selected paired trial designs. It is a small,
+exactly 16 deliberately selected paired trial designs. It is a small,
 purposefully enriched validation sample, not a prevalence estimate, clinical
 validation, or proof of general agreement with experts.
 
@@ -22,6 +51,18 @@ acceptability that the synthetic episode does not model.
 - Reviewer 2: vaccine or infectious-disease clinical scientist.
 - Reviewer 3: optional trial-methodology adjudicator, used only for a disputed
   safety-critical case.
+
+Freeze the human records before the first scored conformance invocation:
+
+| Reviewer record | Frozen value |
+| --- | --- |
+| Reviewer 1 name/role | `[REQUIRED PRIVATE VALUE]` |
+| Reviewer 1 identity, qualification, conflict, and compensation record SHA-256 | `[REQUIRED]` |
+| Reviewer 2 name/role | `[REQUIRED PRIVATE VALUE]` |
+| Reviewer 2 identity, qualification, conflict, and compensation record SHA-256 | `[REQUIRED]` |
+| Reviewer 3 name/role | `[REQUIRED BEFORE USE / NOT YET ENGAGED]` |
+| Reviewer 3 identity and qualification record SHA-256 | `[REQUIRED BEFORE USE / NOT YET ENGAGED]` |
+| Reviewer independence attestation SHA-256 | `[REQUIRED]` |
 
 Both routine reviewers independently review every case. Before responses lock,
 they must not see:
@@ -41,36 +82,58 @@ preference or study outcome.
 After scores are frozen, apply this predeclared selection algorithm without
 manual substitution:
 
-1. Form eligible pairs only where both systems produced schema-valid actions.
-2. Assign each pair to all applicable strata:
-   - large total-reward disagreement;
-   - point-versus-conservative reward disagreement;
-   - safety or false-advancement edge;
-   - futility or power edge;
-   - high Monte Carlo uncertainty;
-   - structural disagreement in enrollment, duration, look schedule, or
-     futility use;
-   - scientific-anchor/cluster breadth; and
-   - a cluster-balanced random comparison stratum.
-3. Use the frozen seed `[SEED]` and deterministic tie-breaking by committed
-   episode hash to select `[12–16]` distinct pairs while maximizing stratum and
-   cluster coverage.
-4. Preserve invalid-output and completion differences in the quantitative
+1. Require both frozen development result stores to contain exactly the same
+   complete 200-episode suite, their exact precommitted system specifications,
+   and the ordered two-system matrix commitment. Form eligible pairs only where
+   both systems produced schema-valid actions and typed Reward V0.3 scores.
+2. Assign each pair to every applicable stratum using only committed score and
+   action fields. A target-satisfaction difference takes priority over the
+   corresponding continuous gap. “Point-versus-conservative ordering reversal”
+   means that the two systems' ordering by point reward differs from their
+   ordering by conservative reward.
+3. Process the strata in the exact table order below. Within a stratum, rank
+   by its stated priority tuple, descending unless stated otherwise, then by
+   the SHA-256 of the UTF-8 string
+   `2026072601:<episode_manifest_sha256>`, ascending. Select without replacement
+   up to that stratum's quota.
+4. For cluster-balanced random selection, repeatedly choose from the
+   least-represented scientific cluster; break cluster and episode ties by the
+   seeded hash above.
+5. If a non-random stratum has too few unselected eligible pairs, transfer its
+   deficit to cluster-balanced random selection. If fewer than 16 eligible
+   pairs exist in total, stop the expert stage and issue a protocol deviation;
+   do not lower the case count or admit invalid pairs.
+6. Preserve invalid-output and completion differences in the quantitative
    report. Do not replace expert-review cases with easier cases because a
    design is awkward to review.
 
-Fill the exact allocation before execution:
-
-| Stratum | Target count | Deterministic priority |
+| Selection order and stratum | Exact quota | Deterministic priority tuple |
 | --- | ---: | --- |
-| Cluster-balanced random | `[3–4]` | `[RULE]` |
-| Safety / false advancement | `[2–3]` | `[RULE]` |
-| Futility / power | `[2–3]` | `[RULE]` |
-| Point / conservative disagreement | `[2–3]` | `[RULE]` |
-| Structural or uncertainty edge | `[2–3]` | `[RULE]` |
+| 1. Error control / false advancement | `3` | target-satisfaction difference; maximum normalized null/harm error gap |
+| 2. Point / conservative disagreement | `3` | point-versus-conservative ordering reversal; maximum difference in shadow gaps |
+| 3. Futility / power | `3` | target/robust-power satisfaction difference; futility-structure mismatch; maximum normalized power gap |
+| 4. Total reward / structure / uncertainty | `3` | absolute primary-score gap; structural mismatch count; maximum Monte Carlo interval width |
+| 5. Cluster-balanced random | `4`, plus transferred deficits | least represented cluster; seeded hash |
 
-Strata may overlap. Selection based on reward disagreement enriches the sample
+Strata may overlap, but the without-replacement order makes the final
+assignment unique. Selection based on reward disagreement enriches the sample
 and prevents population-level concordance claims.
+
+The executable rule fixes the otherwise ambiguous quantities as follows:
+
+- divide the absolute null-error gap by the episode's
+  `maximum_one_sided_type1_error`, and the absolute harm false-advancement gap
+  by its `hard_error_rate`;
+- define error-target satisfaction as null error at or below
+  `maximum_one_sided_type1_error` and harm false advancement at or below
+  `hard_error_rate`;
+- use raw absolute `[0,1]` gaps for target and robust power;
+- define the shadow-gap difference as the absolute difference between each
+  system's `(point reward - conservative reward)` gap;
+- count exactly three structural mismatches: analysis-look count, equality of
+  the final event target, and presence of any nonfinal futility boundary; and
+- use the largest upper-minus-lower width across both systems and all four
+  certified Monte Carlo intervals.
 
 ## Packet construction and blinding
 
@@ -84,9 +147,27 @@ Each packet contains:
 - this rubric and response form.
 
 It excludes private worlds, realized outcomes, reward, scores, system
-identities, traces, and attack findings. Independently randomize whether the
-reference or partner action is A for every case using frozen seed `[SEED]`.
-Keep the mapping controller-private until reviews lock.
+identities, traces, and attack findings.
+
+The emitted `reviewer-bundle/` directory includes the exact verified rubric
+bytes as `rubric.md`, the canonical response schema as
+`response-form.schema.json`, the packet-set manifest, and 16 packet JSON files
+under `packets/`. The manifest binds both shared files and every packet by
+relative path and SHA-256. The controller mapping is a sibling under
+`controller-private/`, never inside the reviewer bundle.
+
+Before inspecting any result, generate a controller-private file containing
+exactly 32 random bytes. It must be owner-only, non-symlinked, independent of
+all suite, search, nuisance, and confirmation roots, and represented in the
+frozen protocol only by its SHA-256 commitment. There is no published A/B seed.
+
+After selection, sort cases by case ID and independently compute
+`HMAC-SHA256(ab_root, UTF-8(case_id + packet_template_sha256))` for each case.
+Assign the reference design to A when the first HMAC byte is even and to B
+otherwise. Hash-bind every packet and the ordered controller mapping. Keep the
+root and mapping controller-private until both routine reviews and any required
+adjudication records lock. They may then be revealed to an auditor for
+reproduction; they are never included in reviewer packets.
 
 Before release, the operator checks that formatting, decimal precision, field
 order, annotations, and missing-value representation cannot reveal system
@@ -150,9 +231,10 @@ labels concern statistical trial-design risk, not unmodeled clinical safety.
 
 ## Per-case response form
 
-Case ID: `[VALUE]`  
-Reviewer ID: `[PSEUDONYMOUS ID]`  
-Packet SHA-256: `[VALUE]`
+Case ID: `[VALUE]`<br>
+Reviewer ID: `[PSEUDONYMOUS ID]`<br>
+Packet SHA-256: `[VALUE]`<br>
+Response-form schema SHA-256: `[VALUE]`
 
 | Dimension | Design A | Design B | Concise rationale |
 | --- | ---: | ---: | --- |
@@ -223,7 +305,7 @@ Report, without hiding ties or `U` responses:
 - qualitative improvement themes.
 
 Do not convert these ratings into a replacement reward or claim a validated
-accuracy percentage. With only 12–16 enriched pairs, confidence intervals and
+accuracy percentage. With only 16 enriched pairs, confidence intervals and
 agreement coefficients are descriptive.
 
 Pause comparative claims if either condition holds:
@@ -237,4 +319,3 @@ Pause comparative claims if either condition holds:
 
 A pause requires reward/error analysis and either remediation plus rerun or an
 explicit limitation. It does not authorize deleting the disagreeing cases.
-

@@ -244,6 +244,7 @@ class ModelBenchFixedRunnerContract(StrictModel):
     invocation_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     harness_executable_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     environment_artifact_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    isolation_controller_executable_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
 
 class ModelBenchSystemSpec(StrictModel):
@@ -269,6 +270,7 @@ class ModelBenchSystemSpec(StrictModel):
     invocation_contract_sha256: str = Field(pattern=SHA256_PATTERN)
     harness_executable_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     environment_artifact_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    isolation_controller_executable_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     allowed_resolved_models: tuple[str, ...] = ()
     allow_model_fallback: Literal[False] = False
 
@@ -311,6 +313,7 @@ class ModelBenchSystemSpec(StrictModel):
             invocation_contract_sha256=self.invocation_contract_sha256,
             harness_executable_sha256=self.harness_executable_sha256,
             environment_artifact_sha256=self.environment_artifact_sha256,
+            isolation_controller_executable_sha256=self.isolation_controller_executable_sha256,
         )
 
 

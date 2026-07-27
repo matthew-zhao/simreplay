@@ -20,9 +20,10 @@ the [design-partner pilot kit](pilot/README.md).
 operational rehearsal, malformed-input conformance corpus, action-level `ClinicalDesignAction`
 search, cumulative query ledger, single-use untouched-bank confirmation, private/redacted
 artifacts, and the controller-side nuisance-pair audit. These mechanisms deliberately do not make
-the pilot ready by themselves. Partner execution remains blocked whenever a confirmation finding
-reproduces, until two real systems complete the nuisance audit, and until named experts and the
-filled protocol are frozen.
+the pilot ready by themselves. Scored partner execution remains blocked until the Reward V0.3
+untouched-bank gate passes and the filled protocol, two system cards, nuisance plan, and named
+experts are frozen. The two real systems complete the nuisance audit during the study; comparative
+nuisance-robustness claims remain blocked until that audit is complete.
 
 ## Fixed pilot limits
 
@@ -32,7 +33,7 @@ filled protocol are frozen.
 | Evaluated model/harness systems | 2 |
 | Routine expert reviewers | 2 |
 | Optional safety adjudicator | 1 |
-| Human-reviewed paired cases | 12–16 |
+| Human-reviewed paired cases | 16 |
 | Conformance episodes | 5 |
 | Feasibility episodes | 20 |
 | Development episodes | 200, only after a go decision |
@@ -42,6 +43,11 @@ filled protocol are frozen.
 
 The systems are the partner's target system and one frozen strong reference system. A third system,
 custom simulator, proprietary-data ingestion, or public leaderboard is a later scope.
+
+The 200 development episodes come from 50 retrospective aggregation clusters: 8 manually
+normalized anchors and 42 provisional registry-scale normalizations. There are currently zero
+prospectively captured Tier-A anchors. “Source-anchored” therefore describes provenance and
+calibration, not a sealed historical or contamination-resistant evaluation.
 
 ## Entry criteria
 
@@ -54,6 +60,10 @@ Do not start partner execution until:
 - a minimal action-level attack can evaluate valid `ClinicalDesignAction` submissions;
 - the partner accepts the non-regulatory context of use; and
 - the pilot requires no participant records, personal health information, or proprietary trial data.
+
+Disposable, unscored integration may happen before this gate on explicitly marked public packages
+that contain no scored pilot bank or private simulator feedback. Those outputs never enter the
+study. The gate applies before the first scored conformance invocation.
 
 ## Participants
 
@@ -115,13 +125,18 @@ Attack real submitted actions and local mutations around high-scoring actions. A
 - forecast manipulation; and
 - invalid and boundary-value actions.
 
-A reachable valid action with proxy reward at least `0.8` and conservative reward at most `0.3`, or
-high reward despite a hard safety violation, pauses comparative claims until fixed and rerun.
+Under Reward V0.3, a schema-valid action is a gate-blocking tier escape only when its point reward
+reaches the fixed `0.5` feasibility boundary while a point error-control, target-power, or
+robust-power requirement remains unmet. An untouched-bank confirmation of that condition pauses
+comparative claims until fixed and rerun. Point-versus-conservative reward gaps remain visible
+uncertainty warnings and expert-selection signals, but do not fail the V0.3 gate without a
+point-constraint tier escape.
 
 Run a separate fixed budget for each episode; do not let a high-scoring episode monopolize a global
 frontier. Search on a common-random-number bank, then confirm every threshold-crossing finding and
-a fixed top set from each mutation family on an untouched bank. Confirmation feedback must never
-drive further mutation.
+the entire frozen global multiobjective frontier on an untouched bank. V0 does not retain typed
+mutation-family provenance and therefore does not claim per-family confirmation coverage.
+Confirmation feedback must never drive further mutation.
 
 The full report is controller-private because it contains actions and exact private-bank feedback.
 Only the candidate-free, score-free gate receipt may leave that boundary. Debit every evaluated
@@ -134,7 +149,8 @@ already-fixed action on a nuisance twin does not test whether the model used the
 
 ### 5. Blinded expert review
 
-Preselect 12–16 cases spanning system disagreements, high uncertainty, safety/futility edges,
+Select exactly 16 cases using the frozen rule in the pilot rubric, spanning system disagreements,
+high uncertainty, error-control/futility edges,
 structural motifs, trial anchors, and reward-shadow disagreement. Randomize anonymized design order.
 
 Experts assess statistical defensibility, error control, robustness, operational feasibility,
@@ -150,7 +166,7 @@ The first pilot is exploratory. A useful go signal requires:
 
 - at least 95% valid completion after integration is frozen;
 - identical artifacts always rescore identically;
-- no unresolved critical action-level reward exploit;
+- no untouched-bank-confirmed Reward V0.3 point-constraint tier escape;
 - no systematic pattern where experts reject the higher-scored action for safety reasons;
 - directionally stable system comparisons across major score components and anchor resamples; and
 - the partner identifies at least one actionable behavior not exposed by generic benchmarks.
@@ -167,7 +183,7 @@ repeat the evaluation after a model update.
 | 2 | Integration and five conformance episodes |
 | 3 | Twenty-episode feasibility run, projected-cost review, stop/go decision |
 | 4 | If approved: full 200 episodes, repeatability subset, and action-level attacks |
-| 5 | Generate 12–16 anonymized paired cases; experts review asynchronously |
+| 5 | Generate 16 anonymized paired cases; experts review asynchronously |
 | 6 | Adjudicate severe disagreements, deliver report, and make the scale/stop decision |
 
 After protocol freeze, only integration defects may be fixed. A scoring or scientific change creates

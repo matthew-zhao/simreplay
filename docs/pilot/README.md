@@ -27,27 +27,37 @@ support, or evidence that a vaccine or a real trial is safe or effective.
 6. Freeze the [expert rubric](expert_review_rubric.md) and recruit two reviewers
    before scored results exist.
 7. Freeze the [model-level nuisance-pair audit](nuisance_pair_audit.md).
-8. Run 5 conformance episodes, then 20 feasibility episodes. Run the 200-episode
+8. Follow the [solo-operator runbook](solo_operator_runbook.md) to assemble and
+   verify the private freeze bundle.
+9. Run 5 conformance episodes, then 20 feasibility episodes. Run the 200-episode
    development evaluation only after a written go decision.
-9. Select 12–16 paired cases using the frozen expert-case selection rule, run
+10. Select exactly 16 paired cases using the frozen expert-case selection rule, run
    review and adjudication, and deliver the private report.
 
 ## Start gate
 
-Recruiting and contracting may proceed while technical readiness work finishes,
-but partner execution must not start until all boxes are checked:
+Recruiting, contracting, and disposable unscored adapter integration may
+proceed while technical readiness work finishes. Integration must use
+explicitly marked public packages with no scored bank or private feedback.
+The first scored conformance invocation must not start until all boxes are
+checked:
 
 - [ ] Repository tests and static checks pass at the frozen commit.
 - [ ] Exact benchmark, suite, simulator image, reward, and system definitions
       are frozen and hashed.
 - [ ] The pinned-`simtrial` end-to-end dry run passes.
 - [ ] Malformed-input conformance dispatch fails safely.
-- [ ] Every selected action red-team finding is evaluated once on an untouched
-      bank and the resulting gate passes. A reproduced finding leaves this box
-      unchecked and pauses comparative claims.
+- [ ] Every selected action red-team finding and the entire frozen global
+      multiobjective frontier are evaluated once on an untouched bank. The
+      Reward V0.3 gate has no
+      confirmed point-constraint tier escape at or above the fixed `0.5`
+      feasibility boundary.
 - [ ] The nuisance-pair protocol and variants are frozen.
 - [ ] The expert protocol, reviewers, case-selection rule, and adjudication rule
       are frozen.
+- [ ] The expert packet/response schema digests and an independent owner-only
+      A/B-root commitment are frozen before results; the root and mapping stay
+      private until every review locks.
 - [ ] Licensing and third-party notices have been reviewed.
 - [ ] No participant records, personal health information, proprietary trial
       data, or production credentials enter benchmark artifacts.
@@ -68,20 +78,35 @@ simreplay modelbench-malformed-conformance \
   --output-dir /absolute/private/path/malformed-conformance
 ```
 
-The action workflow uses `clinical-action-redteam`, followed by the explicit
-`clinical-action-confirmation-prepare` and
-`clinical-action-confirmation-execute` phases. Preparation requires the exact
-private search-run digest, the owner-only 32-byte search root used to
-reconstruct that run, a second distinct owner-only 32-byte confirmation root,
-and a caller-supplied external witness-artifact digest. Execution uses both
-roots to verify the search bank and derive the independent release-candidate
-bank, burns that bank before the first simulator query, and prints only the
-redacted receipt. An interrupted bank is never retried.
+The action workflow uses `clinical-action-redteam`, followed by
+`clinical-action-confirmation-preflight`, `-prepare`, and `-execute`.
+For partner stores, every command receives the scored source-suite root through
+`--source-suite-secret-root-file`; source, search, and confirmation roots must
+be pairwise distinct. Preflight uses the exact private search-run digest plus
+the owner-only 32-byte roots to reconstruct the plan. It prints a
+candidate-free witness request without persisting, consuming, or querying.
+The plan always covers the entire frozen global multiobjective frontier; the
+partner workflow has no frontier-prefix option.
+After an external witness records its `plan_sha256` and
+`search_reference_sha256`, preparation requires both exact values through
+`--expected-plan-sha256` and `--expected-search-reference-sha256` plus the
+witness-artifact digest. Plan or completed search-ledger snapshot drift fails
+before store creation. Execution also rejects any later search-ledger advance
+before reconstructing both banks or burning the confirmation bank, then prints
+only the redacted receipt. An interrupted bank is never retried.
 
-The nuisance audit has a controller-private API for five pairs, two systems,
-and `O/R/N` records. It intentionally does not masquerade scripted baselines as
-a model-level pass: the final receipt requires 30 records from fresh
-invocations of the two frozen systems.
+For Reward V0.3, only a confirmed point-constraint tier escape at the fixed
+`0.5` boundary fails this gate. Conservative-shadow disagreement remains a
+reported warning and expert-case selection signal.
+
+The nuisance audit is operational through the controller-private
+`modelbench-nuisance-prepare`, `modelbench-nuisance-execute`, and
+`modelbench-nuisance-assemble` CLI sequence documented in the
+[solo-operator runbook](solo_operator_runbook.md). It intentionally does not
+masquerade scripted baselines as a model-level pass: the final receipt
+assembles 10 existing `O` feasibility records with 20 fresh Docker-isolated
+`R/N` invocations of the two frozen systems, while exact variants and the
+score-level transcript remain in a separate controller-private directory.
 
 ## Fixed pilot envelope
 
@@ -93,7 +118,7 @@ invocations of the two frozen systems.
 | Feasibility episodes | 20 |
 | Development episodes | 200, only after go |
 | Repeatability subset | 20 |
-| Blinded expert pairs | 12–16 |
+| Blinded expert pairs | 16 |
 | Routine reviewers | 2 |
 | Optional adjudicator | 1 |
 | Duration | 6 weeks |

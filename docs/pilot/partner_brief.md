@@ -11,6 +11,11 @@ SimReplay is an exploratory evaluation for that gap. It compares one frozen
 partner model-and-harness system with one frozen reference on open trial-design
 decisions in source-anchored, synthetic vaccine efficacy-trial worlds.
 
+The development set uses 50 retrospective aggregation clusters: 8 manually
+normalized anchors and 42 provisional registry-scale normalizations. None is a
+prospectively captured Tier-A anchor, so this transparent pilot is not a sealed
+historical or contamination-resistant evaluation.
+
 The pilot is intended to inform one concrete internal decision: model
 selection, a release gate, a harness change, or whether SimReplay should become
 a repeatable evaluation in the partner's development process.
@@ -23,8 +28,8 @@ a repeatable evaluation in the partner's development process.
 | Feasibility | 20 cluster-balanced episodes | Is a larger comparison useful and affordable? |
 | Development | 200 episodes, only after go | What differs across trial-design behaviors? |
 | Repeatability | 20 predeclared reruns | Are conclusions stable across invocations? |
-| Expert review | 12–16 blinded pairs, 2 experts | Does reward direction track expert judgment? |
-| Reward QA | Bounded private red team | Can high scores hide unsafe or brittle behavior? |
+| Expert review | 16 blinded pairs, 2 experts | Does reward direction track expert judgment? |
+| Reward QA | Bounded private red team | Can high scores hide statistically unacceptable or brittle behavior? |
 
 The report preserves separate evidence for error control, false advancement
 under harm, target and robust power, resource use, forecast calibration,
@@ -84,4 +89,3 @@ evaluation reveals an actionable behavior and is worth repeating after the
 partner's next meaningful system update.
 
 Contact: `[NAME]` · `[EMAIL]` · `[PROJECT URL]`
-

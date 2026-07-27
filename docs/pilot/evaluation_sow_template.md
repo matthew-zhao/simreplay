@@ -17,6 +17,11 @@ The evaluation begins after the readiness and system-freeze conditions below
 are satisfied and is expected to last six weeks. Target start: `[DATE]`.
 Target delivery: `[DATE]`.
 
+Before that start, the parties may perform disposable, unscored adapter
+integration on explicitly marked public packages. Integration outputs are not
+study results, do not use a scored pilot bank, and never enter an evaluation
+denominator.
+
 ## 2. Purpose and context of use
 
 Evaluator will conduct an exploratory, offline comparison of one frozen Partner
@@ -29,6 +34,38 @@ internal `[MODEL-SELECTION / RELEASE-GATE / HARNESS / EVALUATION-ADOPTION]`
 decision. It is not clinical decision support, regulatory validation, a real
 trial design, a vaccine safety or efficacy assessment, or an official public
 benchmark score.
+
+The 200 development episodes use 50 retrospective aggregation clusters: 8
+manually normalized anchors and 42 provisional registry-scale normalizations.
+There are zero prospectively captured Tier-A anchors. “Source-anchored” does
+not mean historically sealed or contamination-resistant.
+
+### Technical exhibit and order of precedence
+
+The signed freeze bundle records the following controlling values:
+
+| Technical binding | Frozen value |
+| --- | --- |
+| Pilot protocol ID/version and SHA-256 | `[VALUE]` |
+| Repository commit | `[FULL COMMIT SHA]` |
+| Conformance suite ID/version and manifest SHA-256 | `[VALUE]` |
+| Development suite ID/version and manifest SHA-256 | `[VALUE]` |
+| Reward ID | `simreplay.clinical-design-reward.v0.3` |
+| Reward-contract SHA-256 | `432c92656c093305de6f686ef751ac2dedb0d599bf579d4ffe6254659fe6304c` |
+| Action and aggregation contract SHA-256 values | `[VALUE]` |
+| Simulator engine descriptor and runtime/image digests | `[VALUE]` |
+| Two-system matrix and system-card SHA-256 values | `[VALUE]` |
+| Isolation-contract digest(s) | `[VALUE]` |
+| Analysis plan, expert rubric, and nuisance plan SHA-256 values | `[VALUE]` |
+| Expert selection rule, packet template, response schema, and private A/B-root commitment SHA-256 values | `[VALUE]` |
+| Freeze-bundle witness/countersignature receipt SHA-256 | `[VALUE]` |
+
+The SOW and governing agreement control commercial and legal terms. The
+hash-bound protocol and technical exhibit control scientific, scoring, and
+execution methods. Neither document silently overrides the other: a conflict
+must be resolved in a signed amendment before scored execution. A change to a
+technical binding creates a new protocol version and triggers the rerun rules
+below.
 
 ## 3. Scope
 
@@ -44,7 +81,7 @@ benchmark score.
 6. Conduct the frozen five-pair system-level nuisance audit.
 7. Run bounded, private action-level reward red-teaming and untouched-bank
    confirmation under fixed budgets.
-8. Coordinate independent blinded review of 12–16 paired cases by two experts,
+8. Coordinate independent blinded review of exactly 16 paired cases by two experts,
    with one optional adjudicator only for a disputed safety-critical case.
 9. Deliver the items in Section 5 and conduct one 60-minute readout.
 
@@ -115,14 +152,20 @@ add analysis is not a factual correction and requires mutual written approval.
 ## 6. Gates and early stop
 
 Partner execution begins only after the frozen protocol's readiness gate is
-met. The 200-episode stage proceeds only if both systems pass conformance,
-achieve at least 95% valid completion on feasibility, verify identities and
-receipts, fit the agreed cost/runtime, and receive written go authorization.
+met. “Partner execution” here means the first scored conformance invocation,
+not disposable pre-freeze integration. The 200-episode stage proceeds only if
+both systems pass conformance, achieve at least 95% valid completion on
+feasibility, verify identities and receipts, fit the agreed cost/runtime, and
+receive written go authorization.
 
-Evaluator may pause claims or stop work for an unresolved critical reward
-exploit, a safety-critical expert disagreement, identity/receipt/isolation
-failure, prohibited data, uncontrolled scope growth, or a projected founder
-workload above 60 hours.
+For Reward V0.3, a critical reward exploit is an untouched-bank-confirmed,
+schema-valid point-constraint tier escape: point reward at least the fixed
+`0.5` feasibility boundary while a point error-control, target-power, or
+robust-power requirement is unmet. Conservative-shadow gaps remain mandatory
+warnings but are not independently gate-blocking. Evaluator may pause claims
+or stop work for a confirmed tier escape, a safety-critical expert
+disagreement, identity/receipt/isolation failure, prohibited data, uncontrolled
+scope growth, or a projected founder workload above 60 hours.
 
 If the study stops after feasibility, Evaluator delivers the work completed
 through the stop decision. The applicable fee on early stop is `[AMOUNT OR
@@ -218,4 +261,3 @@ without changing scientific scope.
 | --- | --- | --- | --- |
 | Evaluator | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Partner | `[VALUE]` | `[VALUE]` | `[VALUE]` |
-

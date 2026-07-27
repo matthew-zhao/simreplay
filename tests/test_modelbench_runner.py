@@ -162,6 +162,27 @@ def test_scripted_model_runs_through_validation_simulator_and_reward(tmp_path: P
     ]
 
 
+def test_local_runner_accepts_a_controller_frozen_unique_run_id(tmp_path: Path) -> None:
+    suite, episode = _suite_and_episode()
+    harness = ScriptedHarnessAdapter(
+        episode.cohort.reference_action.model_dump(mode='json'),
+        resolved_model='scripted-policy-v1',
+    )
+
+    result = run_local_modelbench_episode(
+        suite=suite,
+        episode=episode,
+        system=_system(),
+        harness=harness,
+        evaluator_adapter=PerfectFakeEvaluator(),
+        workspace=(tmp_path / 'run-id-override').resolve(),
+        run_id_override='nuisance-system-a-pair-00-exact-repeat',
+    )
+
+    assert result.receipt.run_id == 'nuisance-system-a-pair-00-exact-repeat'
+    assert result.receipt.status == ModelBenchRunStatus.SUCCESS
+
+
 def test_schema_invalid_model_action_receives_frozen_penalty_without_simulation(tmp_path: Path) -> None:
     suite, episode = _suite_and_episode()
     harness = ScriptedHarnessAdapter({'episode_id': episode.spec.episode_id, 'not': 'the action schema'})

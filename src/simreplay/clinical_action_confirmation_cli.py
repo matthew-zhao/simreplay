@@ -2,8 +2,11 @@
 
 This module keeps the high-risk command-line workflow small and testable:
 
-* preparation rebinds an exact completed search transcript to an independent
-  release-candidate bank and persists a caller-witnessed immutable plan;
+* preflight reconstructs an exact plan and emits only candidate-free
+  commitments for an external witness, without persistence or queries;
+* preparation reconstructs the same plan and search-ledger reference, rejects
+  drift from either externally witnessed hash, and only then persists the
+  immutable plan;
 * execution reconstructs and validates that exact plan before the store burns
   the confirmation bank and dispatches the first simulator query.
 
@@ -33,7 +36,10 @@ from simreplay.clinical_action_confirmation_schema import (
 from simreplay.clinical_action_confirmation_store import (
     ClinicalActionConfirmationControllerStore,
     ClinicalActionConfirmationPlanWitnessAttestation,
+    ClinicalActionConfirmationPlanWitnessRequest,
+    ClinicalActionConfirmationSearchRunReference,
     ClinicalActionConfirmationStoreSummary,
+    build_clinical_action_confirmation_plan_witness_request,
     build_clinical_action_confirmation_search_reference,
     execute_clinical_action_confirmation_once,
     initialize_clinical_action_confirmation_store,
@@ -52,6 +58,10 @@ from simreplay.clinical_design_schema import (
 from simreplay.modelbench_clinical import (
     build_modelbench_clinical_episode,
     derive_modelbench_episode_private_material,
+)
+from simreplay.modelbench_private import (
+    read_owner_only_modelbench_suite_root,
+    require_distinct_modelbench_roots,
 )
 from simreplay.modelbench_results import (
     ModelBenchResultStore,
@@ -73,13 +83,52 @@ class _ConfirmationContext:
     confirmation_bundle: ClinicalDesignBundle
 
 
+def preflight_clinical_action_confirmation(
+    *,
+    result_directory: Path,
+    search_controller_directory: Path,
+    search_run_id: str,
+    expected_search_private_run_sha256: str,
+    source_suite_secret_root_file: Path | None = None,
+    search_secret_root_file: Path,
+    confirmation_secret_root_file: Path,
+    confirmation_run_id: str,
+    engine_descriptor: EngineDescriptor,
+) -> ClinicalActionConfirmationPlanWitnessRequest:
+    """Return candidate-free commitments for external witnessing.
+
+    This reconstructs the same private plan used by preparation but does not
+    initialize a confirmation store, persist an artifact, consume a bank, or
+    dispatch a simulator query.
+    """
+
+    _context, plan, reference = _reconstruct_confirmation_plan(
+        result_directory=result_directory,
+        search_controller_directory=search_controller_directory,
+        search_run_id=search_run_id,
+        expected_search_private_run_sha256=expected_search_private_run_sha256,
+        source_suite_secret_root_file=source_suite_secret_root_file,
+        search_secret_root_file=search_secret_root_file,
+        confirmation_secret_root_file=confirmation_secret_root_file,
+        confirmation_run_id=confirmation_run_id,
+        engine_descriptor=engine_descriptor,
+    )
+    return build_clinical_action_confirmation_plan_witness_request(
+        plan=plan,
+        search_reference=reference,
+    )
+
+
 def prepare_clinical_action_confirmation(
     *,
     result_directory: Path,
     search_controller_directory: Path,
     search_run_id: str,
     expected_search_private_run_sha256: str,
+    expected_plan_sha256: str,
+    expected_search_reference_sha256: str,
     confirmation_controller_directory: Path,
+    source_suite_secret_root_file: Path | None = None,
     search_secret_root_file: Path,
     confirmation_secret_root_file: Path,
     confirmation_run_id: str,
@@ -90,37 +139,41 @@ def prepare_clinical_action_confirmation(
     external_witness_artifact_sha256: str,
     witness_attested_at: datetime,
     engine_descriptor: EngineDescriptor,
-    frontier_confirmation_count: int | None = None,
 ) -> ClinicalActionConfirmationStoreSummary:
-    """Freeze, witness, and persist one untouched-bank confirmation plan."""
+    """Persist an externally witnessed untouched-bank confirmation plan."""
 
-    context = _load_confirmation_context(
+    context, plan, reference = _reconstruct_confirmation_plan(
         result_directory=result_directory,
         search_controller_directory=search_controller_directory,
         search_run_id=search_run_id,
         expected_search_private_run_sha256=expected_search_private_run_sha256,
+        source_suite_secret_root_file=source_suite_secret_root_file,
         search_secret_root_file=search_secret_root_file,
         confirmation_secret_root_file=confirmation_secret_root_file,
+        confirmation_run_id=confirmation_run_id,
         engine_descriptor=engine_descriptor,
     )
-    plan = build_clinical_action_confirmation_plan(
-        confirmation_run_id=confirmation_run_id,
-        search_private_run=context.search_private_run,
-        search_bundle=context.search_bundle,
-        confirmation_bundle=context.confirmation_bundle,
-        frontier_confirmation_count=frontier_confirmation_count,
+    _require_canonical_sha256(expected_plan_sha256, label='expected witnessed plan')
+    _require_canonical_sha256(
+        expected_search_reference_sha256,
+        label='expected witnessed search reference',
     )
-    reference = build_clinical_action_confirmation_search_reference(
-        context.search_store,
-        search_run_id=search_run_id,
-        expected_search_private_run_sha256=expected_search_private_run_sha256,
-    )
+    actual_plan_sha256 = sha256_json(plan)
+    if actual_plan_sha256 != expected_plan_sha256:
+        raise ValueError(
+            'reconstructed confirmation plan does not match the externally witnessed expected plan SHA-256'
+        )
+    actual_search_reference_sha256 = sha256_json(reference)
+    if actual_search_reference_sha256 != expected_search_reference_sha256:
+        raise ValueError(
+            'reconstructed search reference does not match the externally witnessed expected search-reference SHA-256'
+        )
     witness = ClinicalActionConfirmationPlanWitnessAttestation(
         attestation_id=witness_attestation_id,
         witness_id=witness_id,
         operator_id=operator_id,
-        plan_sha256=sha256_json(plan),
-        search_reference_sha256=sha256_json(reference),
+        plan_sha256=expected_plan_sha256,
+        search_reference_sha256=expected_search_reference_sha256,
         search_private_run_sha256=expected_search_private_run_sha256,
         confirmation_bank_commitment_sha256=(plan.confirmation_bank_commitment_sha256),
         external_witness_artifact_sha256=external_witness_artifact_sha256,
@@ -137,6 +190,46 @@ def prepare_clinical_action_confirmation(
     return store.summary()
 
 
+def _reconstruct_confirmation_plan(
+    *,
+    result_directory: Path,
+    search_controller_directory: Path,
+    search_run_id: str,
+    expected_search_private_run_sha256: str,
+    source_suite_secret_root_file: Path | None = None,
+    search_secret_root_file: Path,
+    confirmation_secret_root_file: Path,
+    confirmation_run_id: str,
+    engine_descriptor: EngineDescriptor,
+) -> tuple[
+    _ConfirmationContext,
+    ClinicalActionConfirmationPlan,
+    ClinicalActionConfirmationSearchRunReference,
+]:
+    context = _load_confirmation_context(
+        result_directory=result_directory,
+        search_controller_directory=search_controller_directory,
+        search_run_id=search_run_id,
+        expected_search_private_run_sha256=expected_search_private_run_sha256,
+        source_suite_secret_root_file=source_suite_secret_root_file,
+        search_secret_root_file=search_secret_root_file,
+        confirmation_secret_root_file=confirmation_secret_root_file,
+        engine_descriptor=engine_descriptor,
+    )
+    plan = build_clinical_action_confirmation_plan(
+        confirmation_run_id=confirmation_run_id,
+        search_private_run=context.search_private_run,
+        search_bundle=context.search_bundle,
+        confirmation_bundle=context.confirmation_bundle,
+    )
+    reference = build_clinical_action_confirmation_search_reference(
+        context.search_store,
+        search_run_id=search_run_id,
+        expected_search_private_run_sha256=expected_search_private_run_sha256,
+    )
+    return context, plan, reference
+
+
 def execute_prepared_clinical_action_confirmation(
     *,
     result_directory: Path,
@@ -144,6 +237,7 @@ def execute_prepared_clinical_action_confirmation(
     search_run_id: str,
     expected_search_private_run_sha256: str,
     confirmation_controller_directory: Path,
+    source_suite_secret_root_file: Path | None = None,
     search_secret_root_file: Path,
     confirmation_secret_root_file: Path,
     evaluator_adapter: ClinicalEvaluationAdapter,
@@ -162,6 +256,7 @@ def execute_prepared_clinical_action_confirmation(
         search_controller_directory=search_controller_directory,
         search_run_id=search_run_id,
         expected_search_private_run_sha256=expected_search_private_run_sha256,
+        source_suite_secret_root_file=source_suite_secret_root_file,
         search_secret_root_file=search_secret_root_file,
         confirmation_secret_root_file=confirmation_secret_root_file,
         engine_descriptor=engine_descriptor,
@@ -193,6 +288,7 @@ def _load_confirmation_context(
     search_controller_directory: Path,
     search_run_id: str,
     expected_search_private_run_sha256: str,
+    source_suite_secret_root_file: Path | None = None,
     search_secret_root_file: Path,
     confirmation_secret_root_file: Path,
     engine_descriptor: EngineDescriptor,
@@ -200,16 +296,32 @@ def _load_confirmation_context(
     result_store = open_modelbench_result_store(result_directory.expanduser().absolute())
     if result_store.suite.tier != ModelBenchTier.DEVELOPMENT:
         raise ValueError('untouched confirmation requires a ModelBench development result store')
+    source_suite_secret_root = (
+        read_owner_only_modelbench_suite_root(
+            source_suite_secret_root_file,
+            label='source suite',
+        )
+        if source_suite_secret_root_file is not None
+        else None
+    )
     source_generated = build_modelbench_suite(
         result_store.suite.tier,
         engine_descriptor=engine_descriptor,
+        suite_secret_root=source_suite_secret_root,
     )
     if sha256_json(source_generated.manifest) != sha256_json(result_store.suite):
-        raise ValueError('result store does not match the transparent suite generated by the active evaluator')
+        raise ValueError(
+            'result store does not match the suite generated by the active evaluator and supplied source-bank mode'
+        )
     search_secret_root = read_owner_only_search_root(search_secret_root_file)
     confirmation_secret_root = _read_owner_only_confirmation_root(confirmation_secret_root_file)
-    if search_secret_root == confirmation_secret_root:
-        raise ValueError('search and confirmation secret roots must be independent')
+    require_distinct_modelbench_roots(
+        (
+            ('source suite', source_suite_secret_root),
+            ('search', search_secret_root),
+            ('confirmation', confirmation_secret_root),
+        )
+    )
     generated = build_modelbench_suite(
         result_store.suite.tier,
         engine_descriptor=engine_descriptor,
@@ -282,7 +394,6 @@ def _validate_reconstructed_plan(
         search_private_run=context.search_private_run,
         search_bundle=context.search_bundle,
         confirmation_bundle=context.confirmation_bundle,
-        frontier_confirmation_count=plan.frontier_confirmation_count,
         extra_candidate_sha256s=extra_candidate_sha256s,
     )
     if reconstructed != plan:
@@ -299,6 +410,11 @@ def _read_owner_only_confirmation_root(path: Path) -> bytes:
 
 def read_owner_only_search_root(path: Path) -> bytes:
     return _read_owner_only_secret_root(path, label='search')
+
+
+def _require_canonical_sha256(value: str, *, label: str) -> None:
+    if len(value) != 64 or any(character not in '0123456789abcdef' for character in value):
+        raise ValueError(f'{label} SHA-256 must be canonical lowercase hex')
 
 
 def _read_owner_only_secret_root(path: Path, *, label: str) -> bytes:
