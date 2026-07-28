@@ -14,6 +14,29 @@ A SimReplay score is therefore a claim about performance under simulator assumpt
 promoted to Tier A real-world evidence, and it is not evidence that a system can develop a safe or
 effective vaccine.
 
+## Founding design-partner pilot
+
+SimReplay is accepting one founding design partner for a phased, synthetic-only comparison of a
+frozen partner model-and-harness system with a frozen reference system:
+
+| Stage | Scope | Fee |
+| --- | --- | ---: |
+| Fit screen | 20-minute call and public demo; no custom analysis | **Free** |
+| Founding validation | Integration, system freeze, 5 conformance episodes, 20 feasibility episodes, bounded reward-hacking checks, concise report, and readout | **$7,500** |
+| Evidence-grade extension | Adds the 200-episode development comparison, repeatability and nuisance audits, and deeper analysis | **+$5,000** |
+| Partner-specific expert review | With the extension, add two independent reviewers on the frozen paired-case protocol | **+$5,000 at cost** |
+
+The extension and expert review are separately authorized; the founding validation does not
+silently expand into them. Expert review is available only with the extension and must be elected
+before scored execution so its selection rule cannot be tailored to results. The maximum
+professional fee through the evidence-grade extension is **$12,500**, excluding the optional
+at-cost expert review. The offer is exploratory and non-regulatory, and no fee purchases a
+favorable result or public endorsement.
+
+See the [one-page partner brief](docs/pilot/partner_brief.md) and
+[pilot kit](docs/pilot/README.md), or contact
+[Matthew Zhao](mailto:matthew.x.zhao@berkeley.edu?subject=SimReplay%20founding%20design-partner%20pilot).
+
 The first integrations target:
 
 1. `simtrial` for clinical-trial simulation and trial-design decisions.

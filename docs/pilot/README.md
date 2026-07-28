@@ -1,7 +1,9 @@
 # SimReplay design-partner pilot kit
 
-This directory contains the operating templates for one exploratory, six-week
-design-partner pilot. It turns the protocol in
+This directory contains the operating templates for one exploratory, phased
+design-partner engagement. The founding validation stands alone; the optional
+evidence-grade extension brings the combined schedule to approximately six
+weeks. The kit turns the protocol in
 [`design_partner_pilot.md`](../design_partner_pilot.md) into documents a solo
 founder can actually freeze, send, and use.
 
@@ -24,15 +26,30 @@ support, or evidence that a vaccine or a real trial is safe or effective.
 4. Have counsel adapt the [evaluation SOW template](evaluation_sow_template.md).
 5. Complete and sign the document-control fields in the
    [context-of-use and protocol](context_of_use_and_protocol.md).
-6. Freeze the [expert rubric](expert_review_rubric.md) and recruit two reviewers
-   before scored results exist.
+6. Freeze the [expert rubric](expert_review_rubric.md) and complete the
+   SimReplay-wide expert-validation gate before paid scored execution.
 7. Freeze the [model-level nuisance-pair audit](nuisance_pair_audit.md).
 8. Follow the [solo-operator runbook](solo_operator_runbook.md) to assemble and
    verify the private freeze bundle.
 9. Run 5 conformance episodes, then 20 feasibility episodes. Run the 200-episode
    development evaluation only after a written go decision.
-10. Select exactly 16 paired cases using the frozen expert-case selection rule, run
-   review and adjudication, and deliver the private report.
+10. If partner-specific expert review is purchased, select exactly 16 paired
+    cases using the frozen expert-case selection rule, run review and any
+    authorized adjudication, and deliver the blinded appendix.
+
+## Launch sequence
+
+This is a one-partner validation effort, not a mass campaign:
+
+1. Publish the current partner brief and exact phased price.
+2. Build a private list of 10–15 qualified prospects, prioritizing warm paths
+   and teams with a runnable system plus a pending decision.
+3. Send individualized notes in waves of five. Name the recipient's likely
+   decision; do not imply that their organization endorsed SimReplay.
+4. Offer a 20-minute fit call, then send the intake and SOW only when the fit
+   criteria are met.
+5. Send one follow-up after approximately one week, then stop unless the
+   prospect engages. Record every contact in the private prospect tracker.
 
 ## Start gate
 
@@ -53,11 +70,12 @@ checked:
       confirmed point-constraint tier escape at or above the fixed `0.5`
       feasibility boundary.
 - [ ] The nuisance-pair protocol and variants are frozen.
-- [ ] The expert protocol, reviewers, case-selection rule, and adjudication rule
-      are frozen.
-- [ ] The expert packet/response schema digests and an independent owner-only
-      A/B-root commitment are frozen before results; the root and mapping stay
-      private until every review locks.
+- [ ] The one-time SimReplay-wide expert-validation gate has passed and its
+      frozen protocol and receipt are attached.
+- [ ] If partner-specific expert review is purchased, its reviewer records,
+      case-selection rule, adjudication rule, packet/response schema digests,
+      and independent owner-only A/B-root commitment are frozen before scored
+      results; the root and mapping stay private until every review locks.
 - [ ] Licensing and third-party notices have been reviewed.
 - [ ] No participant records, personal health information, proprietary trial
       data, or production credentials enter benchmark artifacts.
@@ -121,12 +139,22 @@ score-level transcript remain in a separate controller-private directory.
 | Blinded expert pairs | 16 |
 | Routine reviewers | 2 |
 | Optional adjudicator | 1 |
-| Duration | 6 weeks |
+| Founding-validation duration | Approximately 3 weeks |
+| Duration with extension | Up to 6 weeks |
 | Founder workload target | 40–60 hours |
+| Founding-validation professional fee | $7,500 |
+| Evidence-grade extension | +$5,000, only after written mutual go |
+| Maximum professional fee through extension | $12,500 |
+| Partner-specific expert review | +$5,000 at cost; extension only; elect before scored execution |
 
 Anything beyond this table is a future statement of work. In particular, do
 not add a third system, custom simulator, proprietary-data integration, public
 leaderboard, official score, or regulatory package to the first pilot.
+
+Routine Evaluator-side reference-system inference is included.
+Partner-system provider use remains the Partner's expense. The optional expert
+review funds two fixed honoraria and is passed through at cost. No other
+pass-through expense is incurred without written approval.
 
 ## Artifact handling
 
@@ -138,8 +166,9 @@ Keep the following controller-private:
 - raw credentials, provider tokens, and production configuration; and
 - unredacted model traces that may reveal secrets.
 
-The partner may receive the agreed evaluation report, its own submitted
-artifacts, redacted integrity receipts, and the blinded expert appendix. Public
-disclosure of the partner, systems, or results requires separate written
-approval. Do not commit filled intake forms, system cards, expert responses, or
-the live prospect tracker to this public repository.
+The partner may receive the agreed phase-specific evaluation report, its own
+submitted artifacts, and redacted integrity receipts. A blinded
+partner-specific expert appendix is delivered only when that add-on is
+authorized. Public disclosure of the partner, systems, or results requires
+separate written approval. Do not commit filled intake forms, system cards,
+expert responses, or the live prospect tracker to this public repository.

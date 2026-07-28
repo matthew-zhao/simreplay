@@ -16,9 +16,9 @@ to determine whether a real trial is safe.
 > reward-hacking failure modes—not clinical or regulatory validity.
 >
 > I'm looking for one founding design partner with a runnable model/harness and
-> a concrete model-selection or release decision. The pilot is fixed-scope,
-> six weeks, synthetic-only, and produces a private technical report. Would you
-> be comfortable introducing me to `[NAME / ROLE]`?
+> a concrete model-selection or release decision. The paid engagement is
+> fixed-scope, phased, synthetic-only, and produces a private technical report.
+> Would you be comfortable introducing me to `[NAME / ROLE]`?
 
 ## Direct email
 
@@ -34,12 +34,12 @@ to determine whether a real trial is safe.
 >
 > This is not regulatory validation and requires no patient or proprietary
 > trial data. I'm looking for one design partner with a concrete
-> model-selection, release-gate, or harness decision. The fixed six-week pilot
-> starts with 5 integration cases and a 20-case feasibility gate; the
-> 200-episode comparison proceeds only if useful and affordable.
+> model-selection, release-gate, or harness decision. The paid, fixed-scope
+> founding validation includes 5 conformance cases, a 20-case feasibility
+> comparison, bounded reward-hacking checks, and a concise private report.
+> A 200-episode extension is optional rather than bundled in.
 >
-> The partner receives a private report, blinded expert review, and prioritized
-> system improvements. Would a 30-minute fit call be useful?
+> Would a 20-minute fit call be useful?
 >
 > `[SIGNATURE / PROJECT URL]`
 
@@ -50,7 +50,7 @@ to determine whether a real trial is safe.
 > a frozen system with a reference and tests safety/error-control, robustness,
 > calibration, and reward-hacking failures. No PHI, proprietary trial data, or
 > regulatory claims. Do you own a model-selection or release decision where a
-> six-week private pilot could help?
+> paid, fixed-scope validation could help?
 
 ## Follow-up
 
@@ -60,9 +60,10 @@ to determine whether a real trial is safe.
 > synthetic-only, so it avoids data integration. If that is not current for
 > your team, no problem; if it is, I can send the one-page protocol.
 
-Send at most two follow-ups unless the contact engages.
+Send one follow-up after approximately one week, then stop unless the contact
+engages.
 
-## Thirty-minute fit call
+## Twenty-minute fit call
 
 ### Opening
 
@@ -87,7 +88,8 @@ Send at most two follow-ups unless the contact engages.
 9. Does the team need custom data, simulator behavior, or a regulatory claim?
 10. Will the decision owner attend the feasibility checkpoint and final
     readout?
-11. What budget and procurement path can support a fixed pilot?
+11. Can the team authorize the $7,500 founding validation and, if the
+    feasibility evidence warrants it, consider a $5,000 extension?
 12. What result would justify paying for an exact rerun after a system update?
 
 ### Close
@@ -113,7 +115,8 @@ Advance only if all are true:
 - a named decision will change based on results;
 - synthetic-only, non-regulatory scope is accepted;
 - no custom simulator or proprietary-data dependency;
-- fixed six-week scope and budget are plausible; and
+- the $7,500 founding-validation fee has a plausible budget and procurement
+  path; and
 - a repeat evaluation is possible after a meaningful model update.
 
 Common disqualifiers:
@@ -129,13 +132,45 @@ Common disqualifiers:
 ## Lightweight commercial framing
 
 > The founding pilot is a fixed evaluation, not open-ended consulting. A
-> starting discussion range is `$7,500–$15,000`, with expert honoraria and
-> unusual provider inference expense handled explicitly. Final pricing depends
-> on integration and procurement, not on the result. No fee purchases a
-> favorable score, public endorsement, or private benchmark material.
+> $7,500 founding validation covers integration, system freeze, 5 conformance
+> cases, 20 feasibility cases, bounded reward-hacking checks, a concise report,
+> and a readout. A separately authorized $5,000 extension adds the 200-episode
+> comparison, repeatability and nuisance audits, and deeper analysis, for
+> $12,500 total. With that extension, partner-specific review by two
+> independent experts is an optional $5,000 at-cost add-on that must be elected
+> before scored execution. Pricing is fixed before results. No fee
+> purchases a favorable score, public endorsement, or private benchmark
+> material.
 
-Treat this range as a founder hypothesis to test, not established market
-pricing. Use counsel-reviewed agreements.
+The Partner pays for its target-system provider usage through its own account.
+No pass-through expense is incurred without written approval. Treat this offer
+as a founder hypothesis to test, not established market pricing. Use
+counsel-reviewed agreements.
+
+## Public launch post
+
+> I'm opening one founding design-partner slot for SimReplay, an independent
+> benchmark for AI systems that make vaccine clinical-trial-design decisions.
+>
+> SimReplay runs a frozen partner system and a frozen reference system in the
+> same source-anchored synthetic trial worlds. It examines error control, power,
+> robustness, resource use, calibration, sensitivity to irrelevant framing,
+> and whether the reward can be gamed. It does not use patient data and is not
+> clinical or regulatory validation.
+>
+> The founding validation is $7,500 for integration, 5 conformance cases, a
+> 20-case comparison, bounded reward-hacking checks, and a private report and
+> readout. A $5,000 evidence-grade extension adds the full 200-episode
+> comparison only if the feasibility result justifies it. Partner-specific
+> expert review is optional and separately priced.
+>
+> I'm looking for a team with a runnable model or agent and a real model
+> selection, release-gate, or harness decision. Details:
+> https://github.com/matthew-zhao/simreplay/blob/codex/commercial-launch/docs/pilot/partner_brief.md
+>
+> If this is relevant, email matthew.x.zhao@berkeley.edu. If it is merely
+> interesting, sharing it with the person who owns evaluation or clinical-AI
+> reliability at your organization would help.
 
 ## After-call note
 
@@ -146,4 +181,3 @@ Send within one business day:
 > integrate `[SYSTEM]`, and the team accepts synthetic-only, exploratory,
 > non-regulatory evidence. The next step is `[INTAKE / DECLINE / FOLLOW-UP]` by
 > `[DATE]`. Please correct anything I misunderstood.
-

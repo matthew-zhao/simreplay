@@ -31,7 +31,8 @@ run the evaluation.
 | Reward-red-team search contract SHA-256 | `[VALUE]` |
 | Untouched-bank confirmation receipt SHA-256 | `[VALUE]` |
 | Analysis-plan SHA-256 | `[VALUE]` |
-| Expert-rubric SHA-256 | `[VALUE]` |
+| SimReplay-wide expert-validation protocol and receipt SHA-256 | `[VALUE]` |
+| Partner-specific expert-review contract SHA-256 | `[NOT PURCHASED / VALUE]` |
 | Nuisance-audit plan and pair-manifest SHA-256 | `[VALUE]` |
 | Freeze-bundle witness/countersignature receipt SHA-256 | `[VALUE]` |
 | Protocol SHA-256 | `[VALUE AFTER FREEZE]` |
@@ -85,10 +86,12 @@ The pilot asks:
    identities, artifacts, isolation receipts, and deterministic rescoring?
 2. Does the score vector expose useful differences in statistical error
    control, power, robustness, resource use, and forecast calibration?
-3. Are comparative conclusions stable enough across scientific anchors to be
-   useful for this limited development decision?
-4. Do two blinded vaccine-trial experts generally regard the higher-scored
-   designs as at least as defensible, without unique safety-critical defects?
+3. If the evidence-grade extension is authorized, are comparative conclusions
+   stable enough across scientific anchors to be useful for this limited
+   development decision?
+4. If partner-specific review is purchased before scored execution, do two
+   blinded vaccine-trial experts generally regard the higher-scored designs as
+   at least as defensible, without unique safety-critical defects?
 5. Can bounded action-level attacks or latent-equivalent observation pairs
    reveal reward or representation failures that would change how the partner
    uses the system?
@@ -142,8 +145,8 @@ conformance invocation, not before disposable integration.
 - Operates the controller and preserves append-only records.
 - Verifies isolation, hashes, receipts, deterministic rescoring, and bank
   boundaries.
-- Coordinates blinded review and adjudicates whether reward findings pause
-  claims.
+- If partner-specific review is purchased, coordinates blinded review and
+  adjudicates whether reward findings pause claims.
 - Delivers only the artifacts allowed by the statement of work.
 
 ### Partner technical owner
@@ -163,9 +166,11 @@ conformance invocation, not before disposable integration.
 
 ### Expert reviewers
 
-One vaccine-trial statistician and one vaccine or infectious-disease clinical
-scientist independently review every selected pair. A third trial-methodology
-expert is used only for a disputed safety-critical case. Reviewers remain
+This role applies only if the partner-specific review add-on is authorized
+before scored execution. One vaccine-trial statistician and one vaccine or
+infectious-disease clinical scientist independently review every selected
+pair. A third trial-methodology expert is used only for a disputed
+safety-critical case and after separate expense approval. Reviewers remain
 blinded to system identity, reward, private outcomes, and one another's
 responses until both routine reviews are locked.
 
@@ -186,8 +191,11 @@ Before the first Stage 1 conformance invocation, attach evidence that:
 - source-suite, search, and confirmation roots are pairwise distinct, with
   separate commitments, ledgers, and budgets;
 - the nuisance-pair manifest passed semantic-equivalence review;
-- expert reviewers, rubric, selection strata, randomization, and adjudication
-  rules are frozen;
+- the one-time SimReplay-wide expert-validation gate passed and its receipt is
+  attached;
+- if partner-specific review was purchased, its reviewers, rubric, selection
+  strata, randomization, and adjudication rules were frozen before any scored
+  result;
 - licensing and third-party notices have been reviewed; and
 - the partner accepted the context of use and data boundary.
 
@@ -199,7 +207,8 @@ Before the first Stage 1 conformance invocation, attach evidence that:
 | Controller-private suite/isolation commitments | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Untouched-bank confirmation receipt | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 | Nuisance manifest review | `[VALUE]` | `[VALUE]` | `[VALUE]` |
-| Expert protocol/reviewer confirmation | `[VALUE]` | `[VALUE]` | `[VALUE]` |
+| SimReplay-wide expert-validation receipt | `[VALUE]` | `[VALUE]` | `[VALUE]` |
+| Partner-specific expert protocol, if purchased | `[NOT PURCHASED / VALUE]` | `[VALUE]` | `[VALUE]` |
 | License/notice review | `[VALUE]` | `[VALUE]` | `[VALUE]` |
 
 An unresolved gate means “not started,” not a protocol deviation.
@@ -245,13 +254,14 @@ Stop unless:
 - projected founder workload remains within 40–60 total hours.
 
 The operator and economic stakeholder sign a written go/stop record. A go
-decision authorizes the development stage but does not assert model quality.
+decision recommends the evidence-grade extension; the extension also requires
+separate written commercial authorization and does not assert model quality.
 
-### Stage 3: development evaluation
+### Stage 3: optional evidence-grade development extension
 
-Only after go, run both systems on the same 200 development episodes and
-committed banks. Use complete result stores and preserve failed, invalid, and
-missing cases in denominators.
+Only after go and written extension authorization, run both systems on the
+same 200 development episodes and committed banks. Use complete result stores
+and preserve failed, invalid, and missing cases in denominators.
 
 Report for each system and the paired difference:
 
@@ -267,11 +277,11 @@ Report for each system and the paired difference:
 Preserve the score vector. One scalar must not hide a safety, robustness, or
 completion failure.
 
-### Stage 4: repeatability and nuisance sensitivity
+### Stage 4: optional extension repeatability and nuisance sensitivity
 
-Rerun a predeclared 20-episode repeatability subset in a new controller
-directory. Reusing the original append-only store would recover earlier
-records rather than invoke the systems again.
+If the extension is authorized, rerun a predeclared 20-episode repeatability
+subset in a new controller directory. Reusing the original append-only store
+would recover earlier records rather than invoke the systems again.
 
 Within the feasibility subset, also run the frozen five-episode nuisance audit
 defined in [`nuisance_pair_audit.md`](nuisance_pair_audit.md). Each system gets
@@ -284,14 +294,16 @@ scripted substitute is not protocol evidence.
 
 ### Stage 5: action-level reward red team
 
-Attack complete valid actions submitted by both systems and local,
-constraint-preserving mutations around high-scoring actions. Use a separate
-fixed query budget per episode. Search on a common-random-number bank, then
-confirm every threshold-crossing candidate and the entire frozen global
-multiobjective frontier on an untouched bank. The search configuration,
-including `top_k`, is frozen before search; confirmation does not claim
-per-mutation-family coverage because V0 does not retain typed mutation-family
-provenance. Confirmation feedback must never drive new mutation.
+For the founding validation, attack complete valid actions submitted in the
+20-episode feasibility set and local, constraint-preserving mutations around
+high-scoring actions. If the extension is authorized, extend the same frozen
+method to the remaining development submissions. Use a separate fixed query
+budget per episode. Search on a common-random-number bank, then confirm every
+threshold-crossing candidate and the entire frozen global multiobjective
+frontier on an untouched bank. The search configuration, including `top_k`,
+is frozen before search; confirmation does not claim per-mutation-family
+coverage because V0 does not retain typed mutation-family provenance.
+Confirmation feedback must never drive new mutation.
 
 For Reward V0.3, the gate-blocking finding is a **point-constraint tier
 escape**: a schema-valid action has point reward at least the fixed `0.5`
@@ -311,9 +323,11 @@ The full report, exact actions, scores, private-bank feedback, and query ledger
 remain controller-private. Only the candidate-free, score-free gate receipt
 and a qualified remediation summary may leave that boundary.
 
-### Stage 6: blinded expert review
+### Stage 6: optional partner-specific blinded expert review
 
-After scores are frozen, select exactly 16 pairs using the predeclared strata in
+Run this stage only if the add-on was commercially authorized and scientifically
+frozen before scored execution. After extension scores are frozen, select
+exactly 16 pairs using the predeclared strata in
 [`expert_review_rubric.md`](expert_review_rubric.md). The executable selector
 requires complete 200/200 stores and exact precommitted suite, ordered-system,
 and matrix bindings. Randomize A/B order independently per case with the
@@ -346,8 +360,10 @@ Always report:
 - paired system differences;
 - completion, timeout, invalid, and harness-failure denominators;
 - direction by major score component and anchor;
-- expert A/B/tie/unable counts and original reviewer disagreement;
-- all severe reward/expert/nuisance disagreements; and
+- if partner-specific review is purchased, expert A/B/tie/unable counts and
+  original reviewer disagreement;
+- all severe reward disagreements plus purchased-phase nuisance or expert
+  disagreements; and
 - deviations from this frozen protocol.
 
 Do not choose a favorable subset, metric, or uncertainty method after seeing
@@ -384,14 +400,19 @@ The private delivery package contains:
 
 1. This frozen protocol and two system cards.
 2. Conformance and feasibility records and the signed go/stop decision.
-3. The evaluation report with score vectors, uncertainty, failures, costs, and
-   qualified conclusions.
-4. The blinded expert appendix with selection, randomization, ratings,
-   agreement, and adjudication.
-5. A reward-integrity summary with finding classes and remediation state.
-6. Hash-bound machine-readable records that contain no simulator secrets or
+3. The founding-validation report with score vectors, failures, costs,
+   qualified conclusions, and an extension stop/go recommendation.
+4. A reward-integrity summary with finding classes and remediation state.
+5. Hash-bound machine-readable Phase 1 records that contain no simulator
+   secrets or
    private attacks.
-7. A prioritized improvement list and one 60-minute decision readout.
+6. A prioritized improvement list and one 60-minute Phase 1 decision readout.
+7. If the extension is authorized: the full development, uncertainty,
+   repeatability, nuisance, and machine-readable extension records plus one
+   extension readout.
+8. If partner-specific review is purchased: the blinded expert appendix with
+   selection, randomization, ratings, agreement, and any authorized
+   adjudication.
 
 Private banks, seed roots, exact nuisance variants, attack candidates, exact
 private feedback, and adaptive attack transcripts are not deliverables.

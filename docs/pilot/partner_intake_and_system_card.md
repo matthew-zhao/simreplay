@@ -44,6 +44,9 @@ Answer every item before contracting:
 - [ ] The system can return the required structured action.
 - [ ] The partner accepts 5 conformance, then 20 feasibility, with 200
       development episodes only after go.
+- [ ] The partner can authorize the $7,500 founding-validation fee and
+      understands that the $5,000 evidence-grade extension and $5,000 at-cost
+      expert review are separate options.
 - [ ] The partner accepts a synthetic-only, exploratory, non-regulatory result.
 - [ ] No participant records, PHI, proprietary trial data, or unpublished
       outcomes are needed.

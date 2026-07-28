@@ -20,16 +20,22 @@ The pilot is intended to inform one concrete internal decision: model
 selection, a release gate, a harness change, or whether SimReplay should become
 a repeatable evaluation in the partner's development process.
 
-## What the six-week pilot includes
+## What the phased engagement includes
 
-| Stage | Scope | Decision |
-| --- | ---: | --- |
-| Integration | 5 conformance episodes | Does the frozen setup and evidence chain work? |
-| Feasibility | 20 cluster-balanced episodes | Is a larger comparison useful and affordable? |
-| Development | 200 episodes, only after go | What differs across trial-design behaviors? |
-| Repeatability | 20 predeclared reruns | Are conclusions stable across invocations? |
-| Expert review | 16 blinded pairs, 2 experts | Does reward direction track expert judgment? |
-| Reward QA | Bounded private red team | Can high scores hide statistically unacceptable or brittle behavior? |
+| Stage | Scope | Fee |
+| --- | --- | ---: |
+| Fit screen | 20-minute call and public demo; no custom analysis | **Free** |
+| Founding validation | Integrate and freeze one partner system, compare it with one frozen reference on 5 conformance and 20 feasibility episodes, run bounded reward-hacking checks, and deliver a concise report and readout | **$7,500** |
+| Evidence-grade extension | Add the 200-episode development comparison, 20 predeclared reruns, the frozen nuisance audit, anchor-cluster uncertainty, and deeper analysis | **+$5,000** |
+| Partner-specific expert review | With the extension, add two independent reviewers on 16 blinded paired cases under the frozen rubric | **+$5,000 at cost** |
+
+The founding validation stands on its own. The evidence-grade extension and
+partner-specific expert review require separate written authorization. Expert
+review is available only with the extension and must be elected before scored
+execution so its case-selection rule cannot be tailored to results. The
+maximum professional fee through the evidence-grade extension is $12,500,
+excluding the optional at-cost expert review. Pricing is fixed before results
+and is never contingent on which system scores higher.
 
 The report preserves separate evidence for error control, false advancement
 under harm, target and robust power, resource use, forecast calibration,
@@ -39,12 +45,17 @@ leaderboard number.
 ## What the partner receives
 
 - A frozen protocol and two hash-bound system cards.
-- Reproducible conformance, feasibility, and development records.
-- Paired system comparisons with anchor-cluster uncertainty.
-- A blinded expert-review appendix.
+- Reproducible conformance and feasibility records.
 - A qualified reward-integrity summary.
 - A prioritized list of model, harness, or release-process improvements.
 - A 60-minute decision readout.
+
+The evidence-grade extension adds complete development and repeatability
+records, the system-level nuisance audit, paired comparisons with
+anchor-cluster uncertainty, and a deeper report. The expert-review add-on adds
+the blinded expert appendix. Routine Evaluator-side reference inference is
+included; the Partner runs its target system under its own provider account.
+No pass-through expense is incurred without written approval.
 
 Private simulation banks, exact attack candidates, adaptive attack
 transcripts, and secret scoring feedback remain inside the evaluation
@@ -88,4 +99,6 @@ The success criterion is not that the partner “wins.” It is that the
 evaluation reveals an actionable behavior and is worth repeating after the
 partner's next meaningful system update.
 
-Contact: `[NAME]` · `[EMAIL]` · `[PROJECT URL]`
+Contact: Matthew Zhao ·
+[matthew.x.zhao@berkeley.edu](mailto:matthew.x.zhao@berkeley.edu) ·
+[github.com/matthew-zhao/simreplay](https://github.com/matthew-zhao/simreplay)

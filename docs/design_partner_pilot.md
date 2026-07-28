@@ -21,9 +21,10 @@ operational rehearsal, malformed-input conformance corpus, action-level `Clinica
 search, cumulative query ledger, single-use untouched-bank confirmation, private/redacted
 artifacts, and the controller-side nuisance-pair audit. These mechanisms deliberately do not make
 the pilot ready by themselves. Scored partner execution remains blocked until the Reward V0.3
-untouched-bank gate passes and the filled protocol, two system cards, nuisance plan, and named
-experts are frozen. The two real systems complete the nuisance audit during the study; comparative
-nuisance-robustness claims remain blocked until that audit is complete.
+untouched-bank gate and the one-time SimReplay-wide expert-validation gate pass and the filled
+protocol and two system cards are frozen. The two real systems complete the nuisance audit only in
+the evidence-grade extension; comparative nuisance-robustness claims remain blocked until that
+audit is complete. Partner-specific blinded review is a separately purchased add-on.
 
 ## Fixed pilot limits
 
@@ -31,18 +32,33 @@ nuisance-robustness claims remain blocked until that audit is complete.
 | --- | ---: |
 | Design partners | 1 |
 | Evaluated model/harness systems | 2 |
-| Routine expert reviewers | 2 |
-| Optional safety adjudicator | 1 |
-| Human-reviewed paired cases | 16 |
+| Partner-specific expert reviewers | 2, only with add-on |
+| Optional safety adjudicator | 1, separately approved |
+| Partner-specific human-reviewed paired cases | 16, only with add-on |
 | Conformance episodes | 5 |
 | Feasibility episodes | 20 |
 | Development episodes | 200, only after a go decision |
 | Repeatability subset | 20 |
-| Duration | 6 weeks, with a stop/go checkpoint |
+| Founding-validation duration | Approximately 3 weeks |
+| Duration with evidence-grade extension | Up to 6 weeks |
 | Founder workload target | 40–60 hours |
+| Founding-validation professional fee | $7,500 |
+| Evidence-grade extension | +$5,000, only after written mutual go |
+| Maximum professional fee through extension | $12,500 |
+| Partner-specific expert review | +$5,000 at cost; extension only; elect before scored execution |
 
 The systems are the partner's target system and one frozen strong reference system. A third system,
 custom simulator, proprietary-data ingestion, or public leaderboard is a later scope.
+
+The founding validation includes 5 conformance and 20 feasibility episodes,
+bounded reward-hacking checks, a concise report, and a readout. The 200-episode
+development run, repeatability and nuisance audits, and deeper analysis belong
+to the separately authorized extension. The fixed fees are independent of the
+result. The Partner runs its target system through its own provider account;
+routine Evaluator-side reference inference is included. The expert add-on is
+available only with the extension, must be elected before scored execution,
+funds two fixed honoraria, and is passed through at cost. No other
+pass-through expense is incurred without written approval.
 
 The 200 development episodes come from 50 retrospective aggregation clusters: 8 manually
 normalized anchors and 42 provisional registry-scale normalizations. There are currently zero
@@ -67,15 +83,15 @@ study. The gate applies before the first scored conformance invocation.
 
 ## Participants
 
-The partner supplies one technical owner who may also be the evaluation stakeholder. The routine
-expert panel contains:
+The partner supplies one technical owner who may also be the evaluation stakeholder. If the
+partner-specific review add-on is authorized, its expert panel contains:
 
 - one vaccine trial statistician;
 - one vaccine or infectious-disease clinical scientist.
 
 Both experts independently review each selected case. A third trial-methodology reviewer is used
-only to adjudicate a disputed safety-critical case. Reviewers do not see system identity, reward, or
-private simulator outcomes before submitting judgments.
+only to adjudicate a disputed safety-critical case and only after separate approval. Reviewers do
+not see system identity, reward, or private simulator outcomes before submitting judgments.
 
 ## Protocol
 
@@ -94,10 +110,10 @@ differences. Do not substitute easier episodes for failures.
 Stop if either system has less than 95% valid completion after integration is frozen, if identities
 or receipts cannot be verified, or if projected founder time exceeds the pilot limit.
 
-### 3. Development evaluation
+### 3. Evidence-grade development extension
 
-Only after a written go decision, run both systems on the same 200 development episodes and
-committed banks. Report:
+Only after a written go decision and separate commercial authorization, run both systems on the
+same 200 development episodes and committed banks. Report:
 
 - completion and schema-validity rates;
 - point and conservative reward;
@@ -147,11 +163,11 @@ Nuisance sensitivity is a separate system-level audit: rerun the model and harne
 latent-equivalent observation packages, then compare the two resulting actions. Evaluating one
 already-fixed action on a nuisance twin does not test whether the model used the nuisance.
 
-### 5. Blinded expert review
+### 5. Optional partner-specific blinded expert review
 
-Select exactly 16 cases using the frozen rule in the pilot rubric, spanning system disagreements,
-high uncertainty, error-control/futility edges,
-structural motifs, trial anchors, and reward-shadow disagreement. Randomize anonymized design order.
+If the add-on is authorized, select exactly 16 cases using the frozen rule in the pilot rubric,
+spanning system disagreements, high uncertainty, error-control/futility edges, structural motifs,
+trial anchors, and reward-shadow disagreement. Randomize anonymized design order.
 
 Experts assess statistical defensibility, error control, robustness, operational feasibility,
 forecast plausibility, overall preference, and unacceptable defects. Both routine reviewers see all
@@ -159,32 +175,34 @@ selected cases so agreement can be estimated.
 
 ## Evidence and stop/go criteria
 
-Report deterministic rescoring, valid-completion rate, paired score differences, anchor-cluster
-uncertainty, expert preference concordance, reviewer agreement, and every severe disagreement.
+Report deterministic rescoring, valid-completion rate, and paired score differences. The extension
+adds anchor-cluster uncertainty. Report expert preference concordance, reviewer agreement, and
+every severe disagreement only if partner-specific review is authorized.
 
 The first pilot is exploratory. A useful go signal requires:
 
 - at least 95% valid completion after integration is frozen;
 - identical artifacts always rescore identically;
 - no untouched-bank-confirmed Reward V0.3 point-constraint tier escape;
-- no systematic pattern where experts reject the higher-scored action for safety reasons;
+- if partner-specific review is authorized, no systematic pattern where experts reject the
+  higher-scored action for safety reasons;
 - directionally stable system comparisons across major score components and anchor resamples; and
 - the partner identifies at least one actionable behavior not exposed by generic benchmarks.
 
-Do not scale if expert judgments and scores disagree systematically, rankings are driven by invalid
-outputs or one anchor, the work exceeds roughly 60 founder hours, or the partner does not want to
-repeat the evaluation after a model update.
+Do not scale if available expert judgments and scores disagree systematically, rankings are driven
+by invalid outputs or one anchor, the work exceeds roughly 60 founder hours, or the partner does
+not want to repeat the evaluation after a model update.
 
-## Six-week operating plan
+## Phased operating plan
 
 | Week | Work |
 | --- | --- |
 | 1 | Scope, confidentiality terms, context-of-use interview, two-system freeze |
 | 2 | Integration and five conformance episodes |
-| 3 | Twenty-episode feasibility run, projected-cost review, stop/go decision |
-| 4 | If approved: full 200 episodes, repeatability subset, and action-level attacks |
-| 5 | Generate 16 anonymized paired cases; experts review asynchronously |
-| 6 | Adjudicate severe disagreements, deliver report, and make the scale/stop decision |
+| 3 | Twenty-episode feasibility run, bounded action-level attacks, concise report, readout, and extension stop/go decision |
+| 4 | If the extension is authorized: full 200 episodes and repeatability subset |
+| 5 | Complete the nuisance and extended reward-integrity audits and deeper analysis |
+| 6 | Deliver the extension report; if expert review is authorized, schedule its blinded review separately |
 
 After protocol freeze, only integration defects may be fixed. A scoring or scientific change creates
 a new benchmark version and requires both systems to rerun.
@@ -193,11 +211,13 @@ a new benchmark version and requires both systems to rerun.
 
 1. Frozen pilot protocol and context of use.
 2. Two system cards binding model, harness, tools, runtime, and sampling configuration.
-3. Evaluation report with score vectors, uncertainty, failures, and qualified conclusions.
-4. Expert-validation appendix with rubric, sampling, anonymization, and agreement.
-5. Reward-integrity report with reachable findings and remediation state.
-6. Machine-readable hash-bound records without simulator secrets or private attacks.
-7. One 60-minute debrief and prioritized system-improvement list.
+3. Phase 1 report with score vectors, failures, qualified conclusions, and the extension decision.
+4. Reward-integrity report with reachable findings and remediation state.
+5. Machine-readable hash-bound Phase 1 records without simulator secrets or private attacks.
+6. One 60-minute Phase 1 debrief and prioritized system-improvement list.
+7. If the extension is authorized: full development, uncertainty, repeatability, nuisance, and
+   machine-readable extension records plus one extension readout.
+8. If partner-specific expert review is authorized: the blinded expert appendix.
 
 ## What to automate now
 

@@ -12,7 +12,12 @@ the signed pilot documents ever disagree.
       system.
 - [ ] Confirm the partner accepts the retrospective, synthetic,
       non-regulatory scope and the absence of Tier-A anchors.
-- [ ] Recruit the two routine expert reviewers; do not expose scored results.
+- [ ] Confirm the partner accepts the $7,500 founding-validation fee and
+      understands that the $5,000 evidence-grade extension and $5,000 at-cost
+      partner-specific expert review require separate authorization.
+- [ ] Verify the one-time SimReplay-wide expert-validation gate is complete.
+      Recruit partner-specific reviewers only if that add-on is authorized;
+      never expose scored results before their commitments are frozen.
 - [ ] Keep completed intake forms, commercial documents, and contact records
       outside the public repository.
 
@@ -50,9 +55,11 @@ Create one immutable, access-controlled directory containing:
 - [ ] repository commit plus system, action, Reward V0.3, aggregation,
       simulator, runtime/image, and isolation digests;
 - [ ] analysis plan with the fixed bootstrap settings;
-- [ ] expert rubric, reviewer-record commitments, and packet template;
-- [ ] an independent owner-only 32-byte expert A/B root and only its SHA-256
-      commitment in the freeze bundle; keep the root outside every
+- [ ] the one-time SimReplay-wide expert-validation receipt and its frozen
+      protocol digest;
+- [ ] if partner-specific expert review is authorized: its rubric,
+      reviewer-record commitments, packet template, and an independent
+      owner-only 32-byte A/B root commitment; keep the root outside every
       reviewer-visible, controller-output, result, and other secret-root tree;
 - [ ] nuisance plan, five pair commitments, semantic attestations, and
       execution-order commitment;
@@ -147,11 +154,12 @@ reviewed controller-private matrix plan and frozen result-store system cards:
       feasibility run because it also commits the ten already-budgeted `O`
       records; this does not permit changing the five selected episodes,
       renderer, reviewers, or `R/N` order.
-- [ ] Freeze reviewer identities, qualifications, conflicts, compensation,
-      case-selection rules, response schema, packet template, and the
-      controller-private A/B-root commitment. Do not publish a reconstructible
-      A/B seed. Before any result exists, create a distinct owner-only 32-byte
-      root and record only its commitment:
+- [ ] If partner-specific expert review is authorized, freeze reviewer
+      identities, qualifications, conflicts, compensation, case-selection
+      rules, response schema, packet template, and the controller-private
+      A/B-root commitment. Do not publish a reconstructible A/B seed. Before
+      any result exists, create a distinct owner-only 32-byte root and record
+      only its commitment:
 
   ```bash
   umask 077
@@ -247,6 +255,11 @@ Conformance is integration evidence, not capability evidence.
 - [ ] Verify identities, receipts, deterministic rescoring, projected
       inference cost, runtime, and founder workload.
 - [ ] Confirm the score vector reveals a potentially actionable difference.
+- [ ] Run the bounded action-level reward attack and untouched-bank
+      confirmation on the Phase 1 submissions. Preserve the private transcript
+      and expose only the qualified redacted summary.
+- [ ] Deliver the concise Phase 1 report, prioritized improvement list, and
+      60-minute readout.
 - [ ] Have the operator and decision owner sign the go/stop record.
 
 A plain `modelbench-score` or `modelbench-compare` is not a substitute at this
@@ -255,10 +268,13 @@ missing until the full run. The feasibility report derives the fixed 20-case
 cluster-round-robin selection itself and accepts no caller-supplied episode
 list.
 
-A go authorizes the development run. It is not evidence that either system is
-clinically competent.
+A go recommends the evidence-grade extension; the extension starts only after
+separate written commercial authorization. It is not evidence that either
+system is clinically competent.
 
-## 6. Run development and robustness audits
+## 6. Run the evidence-grade extension
+
+Skip this section unless the $5,000 extension is authorized in writing.
 
 - [ ] Dry-run, then execute `--selection full` for both systems in the same
       frozen development controller, using the same development suite root and
@@ -353,7 +369,11 @@ clinically competent.
 - [ ] Preserve the complete score vector and anchor-cluster uncertainty; do
       not promote one scalar as an official score.
 
-## 7. Lock expert review and deliver
+## 7. Run optional partner-specific expert review and close
+
+Run the expert-review steps only if the $5,000 at-cost add-on is authorized.
+Otherwise skip directly to the final delivery, retention, and conclusion
+checks at the end of this section.
 
 - [ ] Require the exact frozen 200/200 development stores and exact suite,
       ordered system, and matrix commitments; do not run the selector on a
@@ -390,8 +410,9 @@ clinically competent.
 - [ ] Use Reviewer 3 only under the rubric's safety-critical adjudication rule.
 - [ ] Investigate every unique critical defect and every systematic rejection
       warning before making comparative claims.
-- [ ] Deliver only the agreed report, redacted receipts, expert appendix, and
-      secret-free machine-readable records.
+- [ ] Deliver only the agreed phase-specific report, redacted receipts,
+      secret-free machine-readable records, and—only if purchased—the expert
+      appendix.
 - [ ] Record deviations, limitations, cost, and the partner decision the
       evidence informed.
 - [ ] Retire or retain private banks, roots, traces, and variants under the

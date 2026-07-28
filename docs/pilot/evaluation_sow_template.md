@@ -14,8 +14,11 @@ This Statement of Work (“SOW”) is between `[SIMREPLAY ENTITY / OPERATOR]`
 `[MSA / NDA / OTHER AGREEMENT]`.
 
 The evaluation begins after the readiness and system-freeze conditions below
-are satisfied and is expected to last six weeks. Target start: `[DATE]`.
-Target delivery: `[DATE]`.
+are satisfied. The founding validation is expected to last approximately three
+weeks; if the evidence-grade extension is authorized, the combined engagement
+is expected to last up to six weeks. Partner-specific expert review has the
+separately agreed schedule below. Target start: `[DATE]`. Target Phase 1
+delivery: `[DATE]`. Target extension delivery, if authorized: `[DATE]`.
 
 Before that start, the parties may perform disposable, unscored adapter
 integration on explicitly marked public packages. Integration outputs are not
@@ -56,8 +59,9 @@ The signed freeze bundle records the following controlling values:
 | Simulator engine descriptor and runtime/image digests | `[VALUE]` |
 | Two-system matrix and system-card SHA-256 values | `[VALUE]` |
 | Isolation-contract digest(s) | `[VALUE]` |
-| Analysis plan, expert rubric, and nuisance plan SHA-256 values | `[VALUE]` |
-| Expert selection rule, packet template, response schema, and private A/B-root commitment SHA-256 values | `[VALUE]` |
+| Analysis plan and nuisance plan SHA-256 values | `[VALUE]` |
+| SimReplay-wide expert-validation protocol and receipt SHA-256 values | `[VALUE]` |
+| Partner-specific expert selection rule, packet template, response schema, and private A/B-root commitment SHA-256 values | `[NOT PURCHASED / VALUE]` |
 | Freeze-bundle witness/countersignature receipt SHA-256 | `[VALUE]` |
 
 The SOW and governing agreement control commercial and legal terms. The
@@ -71,19 +75,38 @@ below.
 
 ### Included
 
-1. Freeze the context of use, protocol, two system cards, suite, simulator,
+**Phase 1 — founding validation**
+
+1. Perform disposable, unscored adapter integration.
+2. Freeze the context of use, protocol, two system cards, suite, simulator,
    reward, execution policy, and analysis plan.
-2. Run both systems on 5 conformance episodes.
-3. Run both systems on the same 20 feasibility episodes.
-4. Hold a documented go/stop checkpoint.
-5. If both parties authorize go, run both systems on 200 development episodes
-   and a predeclared 20-episode repeatability subset.
-6. Conduct the frozen five-pair system-level nuisance audit.
-7. Run bounded, private action-level reward red-teaming and untouched-bank
-   confirmation under fixed budgets.
-8. Coordinate independent blinded review of exactly 16 paired cases by two experts,
-   with one optional adjudicator only for a disputed safety-critical case.
-9. Deliver the items in Section 5 and conduct one 60-minute readout.
+3. Run both systems on 5 conformance episodes.
+4. Run both systems on the same 20 feasibility episodes.
+5. Run bounded, private action-level reward red-teaming and untouched-bank
+   confirmation on the Phase 1 submissions under fixed budgets.
+6. Deliver a concise private report, prioritized improvement list, one
+   60-minute readout, and a documented extension stop/go recommendation.
+
+**Phase 2 — evidence-grade extension, only after written mutual authorization**
+
+1. Run both systems on 200 development episodes and a predeclared 20-episode
+   repeatability subset.
+2. Conduct the frozen five-pair system-level nuisance audit.
+3. Extend the bounded reward-integrity analysis to the development
+   submissions.
+4. Deliver the full comparison and uncertainty report, machine-readable
+   records, and one extension readout.
+
+**Optional partner-specific expert review, available only with Phase 2**
+
+1. Elect the add-on and freeze its scientific contract before any scored
+   execution; payment and reviewer engagement remain contingent on Phase 2
+   authorization.
+2. Coordinate independent blinded review of exactly 16 paired cases by two
+   experts under the frozen rubric.
+3. Use one optional adjudicator only for a disputed safety-critical case and
+   only after separate written expense approval.
+4. Deliver the blinded expert-review appendix.
 
 ### Excluded
 
@@ -110,7 +133,8 @@ SOW.
   commitments.
 - Apply the stop, pause, privacy, and change-control rules in the frozen
   protocol.
-- Coordinate independent experts and maintain reviewer blindness.
+- If partner-specific expert review is authorized, coordinate the independent
+  experts and maintain reviewer blindness.
 - Keep private banks, seed material, exact attack actions and feedback,
   adaptive transcripts, and query ledgers within the controller boundary.
 - Notify Partner of material protocol deviations and critical reward-integrity
@@ -134,16 +158,21 @@ SOW.
 ## 5. Deliverables
 
 1. Frozen context-of-use protocol and two system cards.
-2. Conformance and feasibility result records and written go/stop decision.
-3. If go: a private evaluation report with completion, score vectors, paired
-   differences, anchor-cluster uncertainty, failures, repeatability, and
-   limitations.
-4. Blinded expert-review appendix with sampling, randomization, ratings,
-   agreement, severe disagreements, and adjudication.
-5. Reward-integrity summary with finding classes and remediation status.
-6. Hash-bound machine-readable records that omit private simulator and attack
+2. Phase 1 conformance and feasibility result records.
+3. A concise Phase 1 report with completion, score vectors, paired
+   differences, failures, qualified conclusions, and a written extension
+   stop/go recommendation.
+4. Reward-integrity summary with finding classes and remediation status.
+5. Prioritized improvement list and one 60-minute Phase 1 readout.
+6. If the extension is authorized: a full report with anchor-cluster
+   uncertainty, development results, repeatability, nuisance sensitivity, and
+   limitations, plus one extension readout.
+7. Hash-bound machine-readable records for the purchased phase or phases that
+   omit private simulator and attack
    material.
-7. Prioritized improvement list and one 60-minute readout.
+8. If partner-specific expert review is authorized: a blinded appendix with
+   sampling, randomization, ratings, agreement, severe disagreements, and any
+   authorized adjudication.
 
 Draft delivery date: `[DATE]`. Partner may identify factual errors within
 `[5]` business days. A request to change methodology, rerun a frozen system, or
@@ -164,26 +193,42 @@ schema-valid point-constraint tier escape: point reward at least the fixed
 robust-power requirement is unmet. Conservative-shadow gaps remain mandatory
 warnings but are not independently gate-blocking. Evaluator may pause claims
 or stop work for a confirmed tier escape, a safety-critical expert
-disagreement, identity/receipt/isolation failure, prohibited data, uncontrolled
-scope growth, or a projected founder workload above 60 hours.
+disagreement when expert review is purchased, identity/receipt/isolation
+failure, prohibited data, uncontrolled scope growth, or a projected founder
+workload above 60 hours.
 
 If the study stops after feasibility, Evaluator delivers the work completed
-through the stop decision. The applicable fee on early stop is `[AMOUNT OR
-FORMULA]`.
+through the stop decision. Phase 2 and partner-specific expert review are not
+implied and create no fee unless separately authorized.
+
+If Evaluator stops either purchased phase before its draft-report delivery
+because of a benchmark-integrity defect not caused by Partner, that phase's
+final delivery installment is not invoiced. Partner withdrawal, breach, a
+post-freeze system change, or prohibited data is handled under the governing
+agreement.
 
 ## 7. Fees and expenses
 
-Fixed fee: `$[AMOUNT]`, payable `[50% AT KICKOFF / 50% AT DELIVERY]`.
+Maximum fixed professional fee through the evidence-grade extension:
+**$12,500**, independent of evaluation results.
 
-Included provider inference allowance: `$[AMOUNT OR NONE]`.
+| Phase or milestone | Fee | Due |
+| --- | ---: | --- |
+| Founding-validation kickoff | **$3,750** | At kickoff |
+| Founding-validation delivery | **$3,750** | At Phase 1 draft-report delivery |
+| Evidence-extension authorization | **$2,500** | Only after written mutual go authorization |
+| Evidence-extension delivery | **$2,500** | At extension draft-report delivery |
+| Optional partner-specific expert review | **$5,000 at cost** | Before reviewer engagement; only if Phase 2 proceeds |
 
-Preapproved pass-through items:
+Partner will invoke its target system through Partner-controlled provider
+credentials and is responsible for those provider charges. Routine
+Evaluator-side reference-system inference is included in the professional fee.
+The expert-review add-on funds two fixed reviewer honoraria and is passed
+through at cost; any unused amount is returned or credited. An optional
+adjudicator, unusual provider expense, rerun, or any other pass-through item
+requires Partner's written approval before it is incurred. There are no
+automatic overages.
 
-- Independent expert honoraria: `[TERMS]`
-- Provider inference above the allowance: `[TERMS]`
-- Other: `[NONE OR TERMS]`
-
-No expense above `$[CAP]` will be incurred without Partner's written approval.
 Fees do not purchase public endorsement, favorable results, benchmark secrets,
 or the right to tune against private evaluation material.
 
